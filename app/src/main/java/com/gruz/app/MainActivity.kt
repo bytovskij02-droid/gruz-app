@@ -55,8 +55,8 @@ data class WorkerContact(
 data class MovingOrder(
     val id: String = "",
     val title: String = "",
-    val orderType: String = "HOURLY", // "HOURLY" | "FIXED"
-    val status: String = "NEW", // "NEW" | "IN_PROGRESS" | "DONE"
+    val orderType: String = "HOURLY",
+    val status: String = "NEW",
     val workersCount: Int = 2,
     val clientRatePerHour: Double = 0.0,
     val workerRatePerHour: Double = 0.0,
@@ -92,12 +92,14 @@ class MainActivity : AppCompatActivity() {
     private var firestoreAdminsMap: Map<String, Boolean> = emptyMap()
 
     private var isCurrentUserAdmin: Boolean = false
-    private var activeTab: String = "ALL" // "ALL" | "MY_ADMIN" | "MY_ACTIVE"
+    private var activeTab: String = "ALL"
 
     private val tickHandler = Handler(Looper.getMainLooper())
     private val tickRunnable = object : Runnable {
         override fun run() {
-            renderOrdersList()
+            if (auth.currentUser != null && ::ordersListLayout.isInitialized) {
+                renderOrdersList()
+            }
             tickHandler.postDelayed(this, 1000L)
         }
     }
@@ -166,6 +168,7 @@ class MainActivity : AppCompatActivity() {
             isCurrentUserAdmin = evaluateAdminRole(email)
             activeTab = "ALL"
             showMainScreen(email.ifBlank { "user" })
+            renderOrdersList()
             listenAdmins(email)
             listenOrders()
             listenWorkers()
@@ -189,16 +192,19 @@ class MainActivity : AppCompatActivity() {
             .addSnapshotListener { snap, _ ->
                 val nextAdmins = mutableMapOf<String, Boolean>()
                 for (doc in snap?.documents.orEmpty()) {
-                    val emailField = doc.getString("email").orEmpty().trim().lowercase(Locale.getDefault())
-                    val docKey = doc.id.trim().lowercase(Locale.getDefault())
-                    val isActive = doc.getBoolean("active")
-                        ?: doc.getBoolean("isAdmin")
-                        ?: true
-                    if (docKey.isNotEmpty()) {
-                        nextAdmins[docKey] = isActive
-                    }
-                    if (emailField.isNotEmpty()) {
-                        nextAdmins[emailField] = isActive
+                    try {
+                        val emailField = doc.getString("email").orEmpty().trim().lowercase(Locale.getDefault())
+                        val docKey = doc.id.trim().lowercase(Locale.getDefault())
+                        val isActive = doc.getBoolean("active")
+                            ?: doc.getBoolean("isAdmin")
+                            ?: true
+                        if (docKey.isNotEmpty()) {
+                            nextAdmins[docKey] = isActive
+                        }
+                        if (emailField.isNotEmpty()) {
+                            nextAdmins[emailField] = isActive
+                        }
+                    } catch (_: Exception) {
                     }
                 }
                 firestoreAdminsMap = nextAdmins
@@ -240,7 +246,7 @@ class MainActivity : AppCompatActivity() {
         val heading = TextView(this).apply {
             text = "gruz-app"
             textSize = 24f
-            setTypeface(typeface, Typeface.BOLD)
+            setTypeface(Typeface.DEFAULT_BOLD)
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
         }
@@ -270,7 +276,7 @@ class MainActivity : AppCompatActivity() {
         val signInBtn = Button(this).apply {
             text = "ВОЙТИ"
             setTextColor(Color.WHITE)
-            setTypeface(typeface, Typeface.BOLD)
+            setTypeface(Typeface.DEFAULT_BOLD)
             background = makeBtnBg("#1E9E4A")
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -320,7 +326,7 @@ class MainActivity : AppCompatActivity() {
         screenTitleView = TextView(this).apply {
             text = "Общая лента"
             textSize = 18f
-            setTypeface(typeface, Typeface.BOLD)
+            setTypeface(Typeface.DEFAULT_BOLD)
             setTextColor(Color.WHITE)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
                 marginStart = dp(12)
@@ -330,7 +336,7 @@ class MainActivity : AppCompatActivity() {
         val addOrderBtn = Button(this).apply {
             text = "+ Заявка"
             setTextColor(Color.WHITE)
-            setTypeface(typeface, Typeface.BOLD)
+            setTypeface(Typeface.DEFAULT_BOLD)
             background = makeBtnBg("#2563EB")
             setPadding(dp(12), 0, dp(12), 0)
             visibility = if (isCurrentUserAdmin) View.VISIBLE else View.GONE
@@ -536,15 +542,19 @@ class MainActivity : AppCompatActivity() {
         poolSub = db.collection("account_pool")
             .addSnapshotListener { snap, _ ->
                 val list = snap?.documents.orEmpty().mapNotNull { doc ->
-                    val loginVal = (doc.getString("login") ?: doc.getString("email") ?: doc.id).trim()
-                    if (loginVal.isEmpty()) return@mapNotNull null
-                    val takenVal = doc.getBoolean("isTaken") ?: false
-                    PoolAccount(
-                        docId = doc.id,
-                        login = loginVal,
-                        password = doc.getString("password").orEmpty().trim(),
-                        isTaken = takenVal
-                    )
+                    try {
+                        val loginVal = (doc.getString("login") ?: doc.getString("email") ?: doc.id).trim()
+                        if (loginVal.isEmpty()) return@mapNotNull null
+                        val takenVal = doc.getBoolean("isTaken") ?: false
+                        PoolAccount(
+                            docId = doc.id,
+                            login = loginVal,
+                            password = doc.getString("password").orEmpty().trim(),
+                            isTaken = takenVal
+                        )
+                    } catch (_: Exception) {
+                        null
+                    }
                 }.sortedBy { acc -> acc.login.lowercase(Locale.getDefault()) }
 
                 poolAccounts = list
@@ -555,24 +565,24 @@ class MainActivity : AppCompatActivity() {
         workersSub = db.collection("workers")
             .addSnapshotListener { snap, err ->
                 if (err != null) {
-                    if (isCurrentUserAdmin) {
-                        showToast("Ошибка базы пользователей: ${err.message}")
-                    }
                     return@addSnapshotListener
                 }
                 val nextMap = mutableMapOf<String, WorkerContact>()
                 for (doc in snap?.documents.orEmpty()) {
-                    val rawLogin = (doc.getString("login") ?: doc.id).trim()
-                    val key = rawLogin.lowercase(Locale.getDefault())
-                    if (key.isNotEmpty()) {
-                        nextMap[key] = WorkerContact(
-                            login = rawLogin,
-                            tpaLabel = doc.getString("tpaLabel").orEmpty().trim(),
-                            telegram = doc.getString("telegram").orEmpty().trim(),
-                            phone = doc.getString("phone").orEmpty().trim(),
-                            metro = doc.getString("metro").orEmpty().trim(),
-                            passwordHint = doc.getString("passwordHint").orEmpty().trim()
-                        )
+                    try {
+                        val rawLogin = (doc.getString("login") ?: doc.id).trim()
+                        val key = rawLogin.lowercase(Locale.getDefault())
+                        if (key.isNotEmpty()) {
+                            nextMap[key] = WorkerContact(
+                                login = rawLogin,
+                                tpaLabel = doc.getString("tpaLabel").orEmpty().trim(),
+                                telegram = doc.getString("telegram").orEmpty().trim(),
+                                phone = doc.getString("phone").orEmpty().trim(),
+                                metro = doc.getString("metro").orEmpty().trim(),
+                                passwordHint = doc.getString("passwordHint").orEmpty().trim()
+                            )
+                        }
+                    } catch (_: Exception) {
                     }
                 }
                 workersMap = nextMap
@@ -603,7 +613,7 @@ class MainActivity : AppCompatActivity() {
         val selectLabel = TextView(this).apply {
             text = "Выбери свободный логин из базы:"
             setTextColor(Color.parseColor("#93C5FD"))
-            setTypeface(typeface, Typeface.BOLD)
+            setTypeface(Typeface.DEFAULT_BOLD)
             setPadding(0, 0, 0, dp(6))
         }
 
@@ -723,7 +733,7 @@ class MainActivity : AppCompatActivity() {
         val addBtn = Button(this).apply {
             text = "+ Добавить пользователя из базы"
             setTextColor(Color.WHITE)
-            setTypeface(typeface, Typeface.BOLD)
+            setTypeface(Typeface.DEFAULT_BOLD)
             background = makeBtnBg("#2563EB")
             setOnClickListener { openAssignFreeAccountModal() }
         }
@@ -753,7 +763,7 @@ class MainActivity : AppCompatActivity() {
                 var tv1 = TextView(this)
                 tv1.text = "Логин: ${w.login}$tpaPart"
                 tv1.setTextColor(Color.WHITE)
-                tv1.setTypeface(tv1.typeface, Typeface.BOLD)
+                tv1.setTypeface(Typeface.DEFAULT_BOLD)
                 tv1.textSize = 14f
 
                 var tv2 = TextView(this)
@@ -798,7 +808,7 @@ class MainActivity : AppCompatActivity() {
         val loginInfo = TextView(this).apply {
             text = "Логин: ${existing.login}"
             setTextColor(Color.WHITE)
-            setTypeface(typeface, Typeface.BOLD)
+            setTypeface(Typeface.DEFAULT_BOLD)
             textSize = 15f
             setPadding(0, 0, 0, dp(8))
         }
@@ -1050,35 +1060,39 @@ class MainActivity : AppCompatActivity() {
             .orderBy("createdAt", Query.Direction.DESCENDING)
             .addSnapshotListener { snap, err ->
                 if (err != null) {
-                    showToast("Ошибка загрузки заявок: ${err.message}")
+                    renderOrdersList()
                     return@addSnapshotListener
                 }
                 val docs = snap?.documents.orEmpty()
-                ordersCache = docs.map { doc ->
-                    val rawUsers = doc.get("acceptedUsers") as? List<*>
-                    val usersList = rawUsers?.mapNotNull { item -> item?.toString() } ?: emptyList()
+                ordersCache = docs.mapNotNull { doc ->
+                    try {
+                        val rawUsers = doc.get("acceptedUsers") as? List<*>
+                        val usersList = rawUsers?.mapNotNull { item -> item?.toString() } ?: emptyList()
 
-                    val rawLogs = doc.get("acceptLogs") as? List<*>
-                    val logsList = rawLogs?.mapNotNull { item -> item?.toString() } ?: emptyList()
+                        val rawLogs = doc.get("acceptLogs") as? List<*>
+                        val logsList = rawLogs?.mapNotNull { item -> item?.toString() } ?: emptyList()
 
-                    MovingOrder(
-                        id = doc.id,
-                        title = doc.getString("title").orEmpty(),
-                        orderType = doc.getString("orderType") ?: "HOURLY",
-                        status = doc.getString("status") ?: "NEW",
-                        workersCount = (doc.getLong("workersCount") ?: 2L).toInt().coerceAtLeast(1),
-                        clientRatePerHour = doc.getDouble("clientRatePerHour") ?: 0.0,
-                        workerRatePerHour = doc.getDouble("workerRatePerHour") ?: 0.0,
-                        fixedCash = doc.getDouble("fixedCash") ?: 0.0,
-                        cardNumber = doc.getString("cardNumber").orEmpty(),
-                        adminEmail = doc.getString("adminEmail").orEmpty(),
-                        acceptedUsers = usersList,
-                        acceptLogs = logsList,
-                        createdAt = doc.getLong("createdAt") ?: 0L,
-                        startedAt = doc.getLong("startedAt"),
-                        finishedAt = doc.getLong("finishedAt"),
-                        lockedHours = doc.getDouble("lockedHours")
-                    )
+                        MovingOrder(
+                            id = doc.id,
+                            title = doc.getString("title").orEmpty(),
+                            orderType = doc.getString("orderType") ?: "HOURLY",
+                            status = doc.getString("status") ?: "NEW",
+                            workersCount = (doc.getLong("workersCount") ?: 2L).toInt().coerceAtLeast(1),
+                            clientRatePerHour = doc.getDouble("clientRatePerHour") ?: 0.0,
+                            workerRatePerHour = doc.getDouble("workerRatePerHour") ?: 0.0,
+                            fixedCash = doc.getDouble("fixedCash") ?: 0.0,
+                            cardNumber = doc.getString("cardNumber").orEmpty(),
+                            adminEmail = doc.getString("adminEmail").orEmpty(),
+                            acceptedUsers = usersList,
+                            acceptLogs = logsList,
+                            createdAt = doc.getLong("createdAt") ?: 0L,
+                            startedAt = doc.getLong("startedAt"),
+                            finishedAt = doc.getLong("finishedAt"),
+                            lockedHours = doc.getDouble("lockedHours")
+                        )
+                    } catch (_: Exception) {
+                        null
+                    }
                 }
                 renderOrdersList()
             }
@@ -1242,7 +1256,7 @@ class MainActivity : AppCompatActivity() {
         val modeName = if (order.orderType == "HOURLY") "Почасовка" else "Ставка"
         statusTv.text = "$statusTextStr  ($modeName, мест: ${order.acceptedUsers.size}/${order.workersCount})"
         statusTv.textSize = 13f
-        statusTv.setTypeface(statusTv.typeface, Typeface.BOLD)
+        statusTv.setTypeface(Typeface.DEFAULT_BOLD)
         statusTv.setTextColor(statusClr)
         statusTv.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
 
@@ -1257,7 +1271,7 @@ class MainActivity : AppCompatActivity() {
         var titleTv = TextView(this)
         titleTv.text = order.title
         titleTv.textSize = 16f
-        titleTv.setTypeface(titleTv.typeface, Typeface.BOLD)
+        titleTv.setTypeface(Typeface.DEFAULT_BOLD)
         titleTv.setTextColor(Color.WHITE)
         titleTv.setPadding(0, dp(6), 0, dp(4))
 
@@ -1295,7 +1309,7 @@ class MainActivity : AppCompatActivity() {
             var boxHeader = TextView(this)
             boxHeader.text = "Приняли заказ (ТПА, ссылка, тел, метро):"
             boxHeader.textSize = 12f
-            boxHeader.setTypeface(boxHeader.typeface, Typeface.BOLD)
+            boxHeader.setTypeface(Typeface.DEFAULT_BOLD)
             boxHeader.setTextColor(Color.parseColor("#93C5FD"))
             boxHeader.setPadding(0, 0, 0, dp(4))
             contactsBox.addView(boxHeader)
@@ -1315,7 +1329,7 @@ class MainActivity : AppCompatActivity() {
                 var loginLine = TextView(this)
                 loginLine.text = "• $tpaHeader"
                 loginLine.textSize = 13f
-                loginLine.setTypeface(loginLine.typeface, Typeface.BOLD)
+                loginLine.setTypeface(Typeface.DEFAULT_BOLD)
                 loginLine.setTextColor(Color.WHITE)
 
                 var linkLine = TextView(this)
@@ -1368,7 +1382,7 @@ class MainActivity : AppCompatActivity() {
         val cardValue = if (order.cardNumber.isBlank()) "не указана" else order.cardNumber
         cardTv.text = "Карта: $cardValue"
         cardTv.textSize = 13f
-        cardTv.setTypeface(cardTv.typeface, Typeface.BOLD)
+        cardTv.setTypeface(Typeface.DEFAULT_BOLD)
         cardTv.setTextColor(Color.parseColor("#93C5FD"))
         cardTv.setPadding(0, dp(6), 0, 0)
 
@@ -1428,7 +1442,7 @@ class MainActivity : AppCompatActivity() {
                 val acceptBtn = Button(this).apply {
                     text = "ПРИНЯТЬ (${order.acceptedUsers.size}/${order.workersCount})"
                     setTextColor(Color.WHITE)
-                    setTypeface(typeface, Typeface.BOLD)
+                    setTypeface(Typeface.DEFAULT_BOLD)
                     background = makeBtnBg("#2563EB")
                     layoutParams = LinearLayout.LayoutParams(0, dp(42), 1f).apply {
                         marginEnd = dp(6)
@@ -1440,7 +1454,7 @@ class MainActivity : AppCompatActivity() {
                 var closedLabel = TextView(this)
                 closedLabel.text = "Набор закрыт (${order.acceptedUsers.size}/${order.workersCount})"
                 closedLabel.textSize = 12f
-                closedLabel.setTypeface(closedLabel.typeface, Typeface.BOLD)
+                closedLabel.setTypeface(Typeface.DEFAULT_BOLD)
                 closedLabel.setTextColor(Color.parseColor("#9BA3B4"))
                 closedLabel.gravity = Gravity.CENTER_VERTICAL
                 closedLabel.layoutParams = LinearLayout.LayoutParams(0, dp(42), 1f).apply {
@@ -1453,7 +1467,7 @@ class MainActivity : AppCompatActivity() {
                 val startBtn = Button(this).apply {
                     text = "СТАРТ"
                     setTextColor(Color.WHITE)
-                    setTypeface(typeface, Typeface.BOLD)
+                    setTypeface(Typeface.DEFAULT_BOLD)
                     background = makeBtnBg("#D97706")
                     layoutParams = LinearLayout.LayoutParams(0, dp(42), 1f).apply {
                         marginEnd = dp(6)
@@ -1483,7 +1497,7 @@ class MainActivity : AppCompatActivity() {
             val finishBtn = Button(this).apply {
                 text = "ЗАВЕРШИТЬ"
                 setTextColor(Color.WHITE)
-                setTypeface(typeface, Typeface.BOLD)
+                setTypeface(Typeface.DEFAULT_BOLD)
                 background = makeBtnBg("#1D4ED8")
                 layoutParams = LinearLayout.LayoutParams(0, dp(42), 1f)
                 setOnClickListener {
@@ -1523,7 +1537,7 @@ class MainActivity : AppCompatActivity() {
         val detailsBtn = Button(this).apply {
             text = "РАСЧЁТ / ЛОГИ"
             setTextColor(Color.WHITE)
-            setTypeface(typeface, Typeface.BOLD)
+            setTypeface(Typeface.DEFAULT_BOLD)
             background = makeBtnBg("#0F766E")
             layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f).apply {
                 marginEnd = dp(6)
@@ -1537,7 +1551,7 @@ class MainActivity : AppCompatActivity() {
             val deleteBtn = Button(this).apply {
                 text = "УДАЛИТЬ"
                 setTextColor(Color.WHITE)
-                setTypeface(typeface, Typeface.BOLD)
+                setTypeface(Typeface.DEFAULT_BOLD)
                 background = makeBtnBg("#5C1D24")
                 layoutParams = LinearLayout.LayoutParams(dp(96), dp(40))
                 setOnClickListener {
@@ -1596,7 +1610,7 @@ class MainActivity : AppCompatActivity() {
             val hoursVal = order.lockedHours ?: if (startVal != null) computeBillableHours(elapsed) else 2.0
             val clientSum = hoursVal * order.clientRatePerHour * order.workersCount
             val workerSum = hoursVal * order.workerRatePerHour * order.workersCount
-            val perWorker = workerSum / order.workersCount
+            val perWorker = if (order.workersCount > 0) workerSum / order.workersCount else workerSum
             val factTimeText = if (startVal != null) formatClock(elapsed) else "00:00:00"
 
             """
