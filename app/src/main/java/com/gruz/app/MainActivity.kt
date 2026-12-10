@@ -91,6 +91,7 @@ class MainActivity : AppCompatActivity() {
     private var poolAccounts: List<PoolAccount> = emptyList()
     private var firestoreAdminsMap: Map<String, Boolean> = emptyMap()
 
+    private var isSuperAdmin: Boolean = false
     private var isCurrentUserAdmin: Boolean = false
     private var activeTab: String = "ALL"
 
@@ -161,12 +162,14 @@ class MainActivity : AppCompatActivity() {
 
         val currentUser = auth.currentUser
         if (currentUser == null) {
+            isSuperAdmin = false
             isCurrentUserAdmin = false
             activeTab = "ALL"
             showAuthScreen()
         } else {
             val email = currentUser.email.orEmpty().trim()
-            isCurrentUserAdmin = evaluateAdminRole(email)
+            isSuperAdmin = evaluateSuperAdmin(email)
+            isCurrentUserAdmin = isSuperAdmin || evaluateRegularAdmin(email)
             activeTab = "ALL"
             showMainScreen(email.ifBlank { "user" })
             renderOrdersList()
@@ -174,12 +177,20 @@ class MainActivity : AppCompatActivity() {
             listenOrders()
             if (isCurrentUserAdmin) {
                 listenWorkers()
+            }
+            if (isSuperAdmin) {
                 listenPoolAccounts()
             }
         }
     }
 
-    private fun evaluateAdminRole(email: String): Boolean {
+    private fun evaluateSuperAdmin(email: String): Boolean {
+        val clean = email.trim().lowercase(Locale.getDefault())
+        if (clean.isEmpty()) return false
+        return clean.substringBefore("@") == "bytovskij02"
+    }
+
+    private fun evaluateRegularAdmin(email: String): Boolean {
         val clean = email.trim().lowercase(Locale.getDefault())
         if (clean.isEmpty()) return false
         if (clean == "admin2@gruz.local") return true
@@ -211,8 +222,10 @@ class MainActivity : AppCompatActivity() {
                 }
                 firestoreAdminsMap = nextAdmins
 
-                val nextAdmin = evaluateAdminRole(currentEmail)
-                if (nextAdmin != isCurrentUserAdmin) {
+                val nextSuper = evaluateSuperAdmin(currentEmail)
+                val nextAdmin = nextSuper || evaluateRegularAdmin(currentEmail)
+                if (nextSuper != isSuperAdmin || nextAdmin != isCurrentUserAdmin) {
+                    isSuperAdmin = nextSuper
                     isCurrentUserAdmin = nextAdmin
                     if (!isCurrentUserAdmin && activeTab == "MY_ADMIN") {
                         activeTab = "ALL"
@@ -220,15 +233,18 @@ class MainActivity : AppCompatActivity() {
                             screenTitleView.text = "Общая лента"
                         }
                     }
-                    if (isCurrentUserAdmin) {
-                        if (workersSub == null) listenWorkers()
-                        if (poolSub == null) listenPoolAccounts()
-                    } else {
+                    if (isCurrentUserAdmin && workersSub == null) {
+                        listenWorkers()
+                    } else if (!isCurrentUserAdmin) {
                         workersSub?.remove()
-                        poolSub?.remove()
                         workersSub = null
-                        poolSub = null
                         workersMap = emptyMap()
+                    }
+                    if (isSuperAdmin && poolSub == null) {
+                        listenPoolAccounts()
+                    } else if (!isSuperAdmin) {
+                        poolSub?.remove()
+                        poolSub = null
                         poolAccounts = emptyList()
                     }
                     addOrderTopBtn?.visibility = if (isCurrentUserAdmin) View.VISIBLE else View.GONE
@@ -384,7 +400,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openDrawerMenu(userEmail: String) {
-        val roleLabel = if (isCurrentUserAdmin) "Администратор" else "Работник"
+        val roleLabel = when {
+            isSuperAdmin -> "Суперадмин"
+            isCurrentUserAdmin -> "Администратор"
+            else -> "Работник"
+        }
         val totalOrders = ordersCache.size
         val myAdminCount = ordersCache.count { order -> order.adminEmail.equals(userEmail, ignoreCase = true) }
         val activeCount = ordersCache.count { order -> order.status == "IN_PROGRESS" }
@@ -437,7 +457,7 @@ class MainActivity : AppCompatActivity() {
             text = "Добавить пользователя"
             setTextColor(Color.WHITE)
             background = makeBtnBg("#0F766E")
-            visibility = if (isCurrentUserAdmin) View.VISIBLE else View.GONE
+            visibility = if (isSuperAdmin) View.VISIBLE else View.GONE
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -448,7 +468,7 @@ class MainActivity : AppCompatActivity() {
             text = "Список пользователей (ТПА / Метро)"
             setTextColor(Color.WHITE)
             background = makeBtnBg("#262C38")
-            visibility = if (isCurrentUserAdmin) View.VISIBLE else View.GONE
+            visibility = if (isSuperAdmin) View.VISIBLE else View.GONE
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -507,8 +527,8 @@ class MainActivity : AppCompatActivity() {
 
         addUserBtn.setOnClickListener {
             dialog.dismiss()
-            if (!isCurrentUserAdmin) {
-                showToast("Только для админа")
+            if (!isSuperAdmin) {
+                showToast("Только для суперадмина")
                 return@setOnClickListener
             }
             openAssignFreeAccountModal()
@@ -516,8 +536,8 @@ class MainActivity : AppCompatActivity() {
 
         workersListBtn.setOnClickListener {
             dialog.dismiss()
-            if (!isCurrentUserAdmin) {
-                showToast("Только для админа")
+            if (!isSuperAdmin) {
+                showToast("Только для суперадмина")
                 return@setOnClickListener
             }
             openWorkersModal()
@@ -552,7 +572,7 @@ class MainActivity : AppCompatActivity() {
     // ---------------- ПУЛ ЛОГИНОВ ИЗ FIRESTORE И ДОБАВЛЕНИЕ ПОЛЬЗОВАТЕЛЯ ----------------
 
     private fun listenPoolAccounts() {
-        if (!isCurrentUserAdmin) return
+        if (!isSuperAdmin) return
         poolSub = db.collection("account_pool")
             .addSnapshotListener { snap, _ ->
                 val list = snap?.documents.orEmpty().mapNotNull { doc ->
@@ -594,7 +614,7 @@ class MainActivity : AppCompatActivity() {
                                 telegram = doc.getString("telegram").orEmpty().trim(),
                                 phone = doc.getString("phone").orEmpty().trim(),
                                 metro = doc.getString("metro").orEmpty().trim(),
-                                passwordHint = doc.getString("passwordHint").orEmpty().trim()
+                                passwordHint = if (isSuperAdmin) doc.getString("passwordHint").orEmpty().trim() else ""
                             )
                         }
                     } catch (_: Exception) {
@@ -606,6 +626,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openAssignFreeAccountModal() {
+        if (!isSuperAdmin) {
+            showToast("Только для суперадмина")
+            return
+        }
         val freeAccounts = poolAccounts.filter { acc -> !acc.isTaken }
         if (freeAccounts.isEmpty()) {
             AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
@@ -736,6 +760,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openWorkersModal() {
+        if (!isSuperAdmin) {
+            showToast("Только для суперадмина")
+            return
+        }
         val scroll = ScrollView(this).apply {
             setBackgroundColor(Color.parseColor("#181C24"))
         }
@@ -811,6 +839,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openWorkerEditModal(existing: WorkerContact) {
+        if (!isSuperAdmin) {
+            showToast("Только для суперадмина")
+            return
+        }
         val scroll = ScrollView(this).apply {
             setBackgroundColor(Color.parseColor("#181C24"))
         }
@@ -1572,7 +1604,7 @@ class MainActivity : AppCompatActivity() {
 
         bottomActions.addView(detailsBtn)
 
-        if (isCurrentUserAdmin) {
+        if (isSuperAdmin) {
             val deleteBtn = Button(this).apply {
                 text = "УДАЛИТЬ"
                 setTextColor(Color.WHITE)
