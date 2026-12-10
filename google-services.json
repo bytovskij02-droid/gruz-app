@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "655530078444",
+    "project_id": "gruz-app-32acf",
+    "storage_bucket": "gruz-app-32acf.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:655530078444:android:3af3ec87f1624d241375c9",
+        "android_client_info": {
+          "package_name": "com.gruz.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAjrpagGjE4hY9eYpoupb0RwMrB_qgiPbU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
