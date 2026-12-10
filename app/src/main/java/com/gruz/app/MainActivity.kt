@@ -38,6 +38,8 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import androidx.core.view.GravityCompat
+import androidx.drawerlayout.widget.DrawerLayout
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.ktx.auth
 import com.google.firebase.firestore.FirebaseFirestore
@@ -97,9 +99,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var db: FirebaseFirestore
 
     private lateinit var rootLayout: LinearLayout
+    private var drawerLayout: DrawerLayout? = null
     private lateinit var ordersListLayout: LinearLayout
     private lateinit var screenTitleView: TextView
-    private var addOrderTopBtn: Button? = null
     private var menuAvatarView: ImageView? = null
 
     private var ordersSub: ListenerRegistration? = null
@@ -183,7 +185,28 @@ class MainActivity : AppCompatActivity() {
         tickHandler.removeCallbacks(tickRunnable)
     }
 
+    private fun closeDrawerIfOpen() {
+        drawerLayout?.let { drawer ->
+            if (drawer.isDrawerOpen(GravityCompat.START)) {
+                drawer.closeDrawer(GravityCompat.START)
+            }
+        }
+    }
+
     // ---------------- АВАТАРКА И РЕЙТИНГ ----------------
+
+    private fun changeRating(login: String, delta: Double) {
+        val ref = db.collection("workers")
+            .document(makeSafeDocId(login.trim().lowercase(Locale.getDefault())))
+        db.runTransaction { tx ->
+            val snap = tx.get(ref)
+            if (snap.exists()) {
+                val old = snap.getDouble("rating") ?: 4.0
+                tx.update(ref, "rating", (old + delta).coerceIn(1.0, 5.0))
+            }
+            null
+        }.addOnFailureListener { err -> showToast("Рейтинг не изменён: ${err.message}") }
+    }
 
     private fun currentAvatarKey(): String {
         val email = auth.currentUser?.email.orEmpty().trim().lowercase(Locale.getDefault())
@@ -386,6 +409,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun rebuildUi() {
         rootLayout.removeAllViews()
+        drawerLayout = null
         removeAllListeners()
         ordersInitialSnapshotDone = false
         knownOrderIds.clear()
@@ -471,8 +495,9 @@ class MainActivity : AppCompatActivity() {
                     }
                     workersSub?.remove()
                     listenWorkers()
-                    addOrderTopBtn?.visibility = if (isCurrentUserAdmin) View.VISIBLE else View.GONE
-                    renderOrdersList()
+                    if (auth.currentUser != null) {
+                        rebuildUi()
+                    }
                 }
             }
     }
@@ -559,27 +584,49 @@ class MainActivity : AppCompatActivity() {
         rootLayout.addView(wrap)
     }
 
-    // ---------------- ГЛАВНЫЙ ЭКРАН И МЕНЮ В СТИЛЕ РЕФЕРЕНСА ----------------
+    // ---------------- ГЛАВНЫЙ ЭКРАН И ЛЕВЫЙ ВЫЕЗДНОЙ DRAWER ----------------
 
     private fun showMainScreen(userEmail: String) {
+        val drawer = DrawerLayout(this).apply {
+            setScrimColor(Color.parseColor("#99000000"))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.MATCH_PARENT
+            )
+        }
+        drawerLayout = drawer
+
+        val contentColumn = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.parseColor("#0D0F13"))
+            layoutParams = DrawerLayout.LayoutParams(
+                DrawerLayout.LayoutParams.MATCH_PARENT,
+                DrawerLayout.LayoutParams.MATCH_PARENT
+            )
+        }
+
         val headerBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(16), dp(12), dp(16), dp(12))
+            setPadding(dp(14), dp(12), dp(16), dp(12))
             setBackgroundColor(Color.parseColor("#11141A"))
         }
 
-        val burgerBtn = Button(this).apply {
-            text = "≡"
-            textSize = 18f
+        val leftDotsBtn = Button(this).apply {
+            text = "⋮"
+            textSize = 20f
             setTextColor(Color.WHITE)
             background = makeBtnBg("#1D222C")
             layoutParams = LinearLayout.LayoutParams(dp(44), dp(40))
-            setOnClickListener { openDrawerMenu(userEmail) }
+            setOnClickListener { drawer.openDrawer(GravityCompat.START) }
         }
 
         screenTitleView = TextView(this).apply {
-            text = "Лента заявок"
+            text = when (activeTab) {
+                "MY_ADMIN" -> "Мои заказы (админ)"
+                "MY_ACTIVE" -> "Мои в работе"
+                else -> "Лента заявок"
+            }
             textSize = 18f
             setTypeface(Typeface.DEFAULT_BOLD)
             setTextColor(Color.WHITE)
@@ -588,21 +635,8 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        val addOrderBtn = Button(this).apply {
-            text = "+ Заявка"
-            setTextColor(Color.WHITE)
-            setTypeface(Typeface.DEFAULT_BOLD)
-            background = makeBtnBg("#2563EB")
-            setPadding(dp(12), 0, dp(12), 0)
-            visibility = if (isCurrentUserAdmin) View.VISIBLE else View.GONE
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(40))
-            setOnClickListener { openCreateOrderModal() }
-        }
-        addOrderTopBtn = addOrderBtn
-
-        headerBar.addView(burgerBtn)
+        headerBar.addView(leftDotsBtn)
         headerBar.addView(screenTitleView)
-        headerBar.addView(addOrderBtn)
 
         val scrollView = ScrollView(this).apply {
             layoutParams = LinearLayout.LayoutParams(
@@ -621,11 +655,16 @@ class MainActivity : AppCompatActivity() {
         }
 
         scrollView.addView(ordersListLayout)
-        rootLayout.addView(headerBar)
-        rootLayout.addView(scrollView)
+        contentColumn.addView(headerBar)
+        contentColumn.addView(scrollView)
+
+        val drawerPanel = buildLeftDrawerPanel(userEmail)
+        drawer.addView(contentColumn)
+        drawer.addView(drawerPanel)
+        rootLayout.addView(drawer)
     }
 
-    private fun openDrawerMenu(userEmail: String) {
+    private fun buildLeftDrawerPanel(userEmail: String): View {
         val roleLabel = when {
             isSuperAdmin -> "Суперадмин"
             isCurrentUserAdmin -> "Администратор"
@@ -641,19 +680,24 @@ class MainActivity : AppCompatActivity() {
         }
 
         val scroll = ScrollView(this).apply {
-            setBackgroundColor(Color.parseColor("#0D0F13"))
+            setBackgroundColor(Color.parseColor("#11141B"))
+            layoutParams = DrawerLayout.LayoutParams(
+                dp(300).coerceAtMost((resources.displayMetrics.widthPixels * 0.84f).toInt()),
+                DrawerLayout.LayoutParams.MATCH_PARENT,
+                GravityCompat.START
+            )
         }
 
         val menuBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(16), dp(18), dp(18))
-            setBackgroundColor(Color.parseColor("#0D0F13"))
+            setPadding(dp(16), dp(16), dp(16), dp(20))
+            setBackgroundColor(Color.parseColor("#11141B"))
         }
 
         val profileCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(14), dp(14), dp(14), dp(14))
-            background = makeCardBg("#161920", "#262C38")
+            background = makeCardBg("#161A23", "#272E3D")
         }
 
         val topProfileRow = LinearLayout(this).apply {
@@ -669,7 +713,7 @@ class MainActivity : AppCompatActivity() {
         val avatarIv = ImageView(this).apply {
             layoutParams = LinearLayout.LayoutParams(dp(64), dp(64))
             scaleType = ImageView.ScaleType.CENTER_CROP
-            background = makeCardBg("#202530", "#3A4354")
+            background = makeCardBg("#202633", "#3A4354")
             val bmp = loadAvatarBitmap()
             if (bmp != null) {
                 setImageBitmap(bmp)
@@ -701,7 +745,7 @@ class MainActivity : AppCompatActivity() {
 
         val loginTv = TextView(this).apply {
             text = userEmail
-            textSize = 15f
+            textSize = 14f
             setTypeface(Typeface.DEFAULT_BOLD)
             setTextColor(Color.WHITE)
         }
@@ -815,31 +859,54 @@ class MainActivity : AppCompatActivity() {
         }
 
         val allFeedBtn = makeNavBtn("Лента заявок", "#1A1F29", 14)
+        val myActiveBtn = makeNavBtn("Мои в работе", "#1A1F29", 8)
+
+        val adminSectionLabel = TextView(this).apply {
+            text = if (isSuperAdmin) "ПАНЕЛЬ УПРАВЛЕНИЯ" else "ПАНЕЛЬ АДМИНА"
+            textSize = 11f
+            setTypeface(Typeface.DEFAULT_BOLD)
+            setTextColor(Color.parseColor("#93C5FD"))
+            setPadding(dp(4), dp(14), 0, dp(2))
+            visibility = if (isCurrentUserAdmin) View.VISIBLE else View.GONE
+        }
+
+        val createBtn = makeNavBtn("+ Создать заявку", "#2563EB", 6).apply {
+            visibility = if (isCurrentUserAdmin) View.VISIBLE else View.GONE
+        }
         val myAdminBtn = makeNavBtn("Мои заказы (админ)", "#1E3A8A", 8).apply {
             visibility = if (isCurrentUserAdmin) View.VISIBLE else View.GONE
         }
-        val myActiveBtn = makeNavBtn("Мои в работе", "#1A1F29", 8)
         val addUserBtn = makeNavBtn("Добавить пользователя", "#0F766E", 8).apply {
             visibility = if (isSuperAdmin) View.VISIBLE else View.GONE
         }
         val workersListBtn = makeNavBtn("Пользователи (ТПА / Метро)", "#1A1F29", 8).apply {
             visibility = if (isSuperAdmin) View.VISIBLE else View.GONE
         }
-        val createBtn = makeNavBtn("+ Создать заявку", "#2563EB", 8).apply {
-            visibility = if (isCurrentUserAdmin) View.VISIBLE else View.GONE
-        }
-        val helpBtn = makeNavBtn("Помощь (@yuzikn)", "#1D2432", 12)
-        val logoutBtn = makeNavBtn("Выйти", "#7F1D1D", 12)
 
-        val dialog = AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-            .setView(scroll)
-            .create()
+        val helpBtn = makeNavBtn("Помощь (@yuzikn)", "#1D2432", 14)
+        val logoutBtn = makeNavBtn("Выйти", "#7F1D1D", 10)
 
         allFeedBtn.setOnClickListener {
             activeTab = "ALL"
             screenTitleView.text = "Лента заявок"
             renderOrdersList()
-            dialog.dismiss()
+            closeDrawerIfOpen()
+        }
+
+        myActiveBtn.setOnClickListener {
+            activeTab = "MY_ACTIVE"
+            screenTitleView.text = "Мои в работе"
+            renderOrdersList()
+            closeDrawerIfOpen()
+        }
+
+        createBtn.setOnClickListener {
+            closeDrawerIfOpen()
+            if (!isCurrentUserAdmin) {
+                showToast("Только для админа")
+                return@setOnClickListener
+            }
+            openCreateOrderModal()
         }
 
         myAdminBtn.setOnClickListener {
@@ -850,18 +917,11 @@ class MainActivity : AppCompatActivity() {
             activeTab = "MY_ADMIN"
             screenTitleView.text = "Мои заказы (админ)"
             renderOrdersList()
-            dialog.dismiss()
-        }
-
-        myActiveBtn.setOnClickListener {
-            activeTab = "MY_ACTIVE"
-            screenTitleView.text = "Мои в работе"
-            renderOrdersList()
-            dialog.dismiss()
+            closeDrawerIfOpen()
         }
 
         addUserBtn.setOnClickListener {
-            dialog.dismiss()
+            closeDrawerIfOpen()
             if (!isSuperAdmin) {
                 showToast("Только для суперадмина")
                 return@setOnClickListener
@@ -870,7 +930,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         workersListBtn.setOnClickListener {
-            dialog.dismiss()
+            closeDrawerIfOpen()
             if (!isSuperAdmin) {
                 showToast("Только для суперадмина")
                 return@setOnClickListener
@@ -878,37 +938,29 @@ class MainActivity : AppCompatActivity() {
             openWorkersModal()
         }
 
-        createBtn.setOnClickListener {
-            dialog.dismiss()
-            if (!isCurrentUserAdmin) {
-                showToast("Только для админа")
-                return@setOnClickListener
-            }
-            openCreateOrderModal()
-        }
-
         helpBtn.setOnClickListener {
-            dialog.dismiss()
+            closeDrawerIfOpen()
             openSupportTelegram()
         }
 
         logoutBtn.setOnClickListener {
-            dialog.dismiss()
+            closeDrawerIfOpen()
             auth.signOut()
             rebuildUi()
         }
 
         menuBox.addView(profileCard)
         menuBox.addView(allFeedBtn)
-        menuBox.addView(myAdminBtn)
         menuBox.addView(myActiveBtn)
+        menuBox.addView(adminSectionLabel)
+        menuBox.addView(createBtn)
+        menuBox.addView(myAdminBtn)
         menuBox.addView(addUserBtn)
         menuBox.addView(workersListBtn)
-        menuBox.addView(createBtn)
         menuBox.addView(helpBtn)
         menuBox.addView(logoutBtn)
         scroll.addView(menuBox)
-        dialog.show()
+        return scroll
     }
 
     // ---------------- ПУЛ ЛОГИНОВ ИЗ FIRESTORE И ДОБАВЛЕНИЕ ПОЛЬЗОВАТЕЛЯ ----------------
@@ -1075,7 +1127,7 @@ class MainActivity : AppCompatActivity() {
                     "telegram" to tgVal,
                     "phone" to phoneVal,
                     "metro" to metroVal,
-                    "rating" to 5.0
+                    "rating" to 4.0
                 )
 
                 db.collection("workers").document(workerDocId)
@@ -1821,6 +1873,18 @@ class MainActivity : AppCompatActivity() {
                 itemBlock.addView(linkLine)
                 itemBlock.addView(phoneLine)
                 itemBlock.addView(metroLine)
+                itemBlock.addView(Button(this).apply {
+                    text = "Опоздал (−0.3)"
+                    setTextColor(Color.WHITE)
+                    background = makeBtnBg("#5C1D24")
+                    setOnClickListener {
+                        AlertDialog.Builder(this@MainActivity)
+                            .setMessage("Понизить рейтинг $loginItem за опоздание?")
+                            .setPositiveButton("Да") { _, _ -> changeRating(loginItem, -0.3) }
+                            .setNegativeButton("Нет", null)
+                            .show()
+                    }
+                })
                 contactsBox.addView(itemBlock)
             }
 
@@ -1975,6 +2039,7 @@ class MainActivity : AppCompatActivity() {
 
                                     ref.update(patch)
                                         .addOnSuccessListener {
+                                            order.acceptedUsers.forEach { changeRating(it, 0.1) }
                                             showResult(order, finalHrs)
                                         }
                                         .addOnFailureListener { err ->
