@@ -16,17 +16,12 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.GravityCompat
 import androidx.drawerlayout.widget.DrawerLayout
-import com.google.android.gms.auth.api.signin.GoogleSignIn
-import com.google.android.gms.auth.api.signin.GoogleSignInClient
-import com.google.android.gms.auth.api.signin.GoogleSignInOptions
-import com.google.android.gms.common.api.ApiException
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.GoogleAuthProvider
+import com.google.firebase.auth.OAuthProvider
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Query
@@ -45,7 +40,6 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var auth: FirebaseAuth
     private lateinit var db: FirebaseFirestore
-    private lateinit var googleSignInClient: GoogleSignInClient
 
     private var ordersListener: ListenerRegistration? = null
 
@@ -76,34 +70,11 @@ class MainActivity : AppCompatActivity() {
         val createdAt: Timestamp?
     )
 
-    private val googleSignInLauncher = registerForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        val task = GoogleSignIn.getSignedInAccountFromIntent(result.data)
-        try {
-            val account = task.getResult(ApiException::class.java)
-            val idToken = account.idToken
-            if (idToken != null) {
-                firebaseAuthWithGoogle(idToken)
-            } else {
-                showToast("Не удалось получить токен Google")
-            }
-        } catch (e: ApiException) {
-            showToast("Ошибка входа Google: ${e.statusCode}")
-        }
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         auth = FirebaseAuth.getInstance()
         db = FirebaseFirestore.getInstance()
-
-        val gso = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
-            .requestIdToken(getString(R.string.default_web_client_id))
-            .requestEmail()
-            .build()
-        googleSignInClient = GoogleSignIn.getClient(this, gso)
 
         buildInterface()
         updateScreenState()
@@ -194,7 +165,7 @@ class MainActivity : AppCompatActivity() {
                 background = roundedBox("#16A34A", null, 12)
                 setPadding(dp(24), dp(14), dp(24), dp(14))
                 setOnClickListener {
-                    googleSignInLauncher.launch(googleSignInClient.signInIntent)
+                    startGoogleSignIn()
                 }
             }
 
@@ -461,23 +432,32 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun firebaseAuthWithGoogle(idToken: String) {
-        val credential = GoogleAuthProvider.getCredential(idToken, null)
-        auth.signInWithCredential(credential)
+    private fun startGoogleSignIn() {
+        val provider = OAuthProvider.newBuilder("google.com")
+            .addCustomParameter("prompt", "select_account")
+            .build()
+
+        val pending = auth.pendingAuthResult
+        if (pending != null) {
+            pending
+                .addOnSuccessListener { updateScreenState() }
+                .addOnFailureListener { e -> showToast("Ошибка входа: ${e.localizedMessage}") }
+            return
+        }
+
+        auth.startActivityForSignInWithProvider(this, provider)
             .addOnSuccessListener {
                 updateScreenState()
             }
             .addOnFailureListener { e ->
-                showToast("Ошибка авторизации: ${e.localizedMessage}")
+                showToast("Ошибка входа Google: ${e.localizedMessage}")
             }
     }
 
     private fun signOut() {
         ordersListener?.remove()
         auth.signOut()
-        googleSignInClient.signOut().addOnCompleteListener {
-            updateScreenState()
-        }
+        updateScreenState()
     }
 
     private fun updateScreenState() {
@@ -501,7 +481,6 @@ class MainActivity : AppCompatActivity() {
         drawerEmailText.text = "Аккаунт: $email"
         drawerRoleText.text = "Роль: ${roleLabel()}"
 
-        // Создание заявок и сводка — только для суперадмина
         menuCreateOrderBtn.visibility = if (isSuperAdmin()) View.VISIBLE else View.GONE
         drawerStatsCard.visibility = if (isSuperAdmin()) View.VISIBLE else View.GONE
 
@@ -667,7 +646,6 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, dp(12), 0, 0)
         }
 
-        // Кнопка ПРИНЯТЬ (только для свободных заявок; кто первый — того заказ)
         if (order.status == STATUS_NEW) {
             val acceptBtn = Button(this).apply {
                 text = "ПРИНЯТЬ"
@@ -690,7 +668,6 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
-        // Кнопка ЗАВЕРШИТЬ (если заказ в работе и его ведёт текущий пользователь или суперадмин)
         val isMine = order.takenBy.equals(currentUserEmail(), ignoreCase = true)
         if (order.status == STATUS_IN_PROGRESS && (isMine || isSuperAdmin())) {
             val doneBtn = Button(this).apply {
@@ -714,7 +691,6 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
-        // Кнопка УДАЛИТЬ (только для суперадмина)
         if (isSuperAdmin()) {
             val deleteBtn = Button(this).apply {
                 text = "УДАЛИТЬ"
