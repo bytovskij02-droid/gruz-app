@@ -97,7 +97,8 @@ class MainActivity : AppCompatActivity() {
     private val tickHandler = Handler(Looper.getMainLooper())
     private val tickRunnable = object : Runnable {
         override fun run() {
-            if (auth.currentUser != null && ::ordersListLayout.isInitialized) {
+            val hasRunningTimer = ordersCache.any { it.status == "IN_PROGRESS" && it.startedAt != null }
+            if (auth.currentUser != null && ::ordersListLayout.isInitialized && hasRunningTimer) {
                 renderOrdersList()
             }
             tickHandler.postDelayed(this, 1000L)
@@ -171,15 +172,16 @@ class MainActivity : AppCompatActivity() {
             renderOrdersList()
             listenAdmins(email)
             listenOrders()
-            listenWorkers()
-            listenPoolAccounts()
+            if (isCurrentUserAdmin) {
+                listenWorkers()
+                listenPoolAccounts()
+            }
         }
     }
 
     private fun evaluateAdminRole(email: String): Boolean {
         val clean = email.trim().lowercase(Locale.getDefault())
         if (clean.isEmpty()) return false
-        if (clean.startsWith("bytovskij02")) return true
         if (clean == "admin2@gruz.local") return true
         if (firestoreAdminsMap[clean] == true) return true
         return firestoreAdminsMap.entries.any { entry ->
@@ -217,6 +219,17 @@ class MainActivity : AppCompatActivity() {
                         if (::screenTitleView.isInitialized) {
                             screenTitleView.text = "Общая лента"
                         }
+                    }
+                    if (isCurrentUserAdmin) {
+                        if (workersSub == null) listenWorkers()
+                        if (poolSub == null) listenPoolAccounts()
+                    } else {
+                        workersSub?.remove()
+                        poolSub?.remove()
+                        workersSub = null
+                        poolSub = null
+                        workersMap = emptyMap()
+                        poolAccounts = emptyList()
                     }
                     addOrderTopBtn?.visibility = if (isCurrentUserAdmin) View.VISIBLE else View.GONE
                     renderOrdersList()
@@ -539,6 +552,7 @@ class MainActivity : AppCompatActivity() {
     // ---------------- ПУЛ ЛОГИНОВ ИЗ FIRESTORE И ДОБАВЛЕНИЕ ПОЛЬЗОВАТЕЛЯ ----------------
 
     private fun listenPoolAccounts() {
+        if (!isCurrentUserAdmin) return
         poolSub = db.collection("account_pool")
             .addSnapshotListener { snap, _ ->
                 val list = snap?.documents.orEmpty().mapNotNull { doc ->
@@ -562,6 +576,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun listenWorkers() {
+        if (!isCurrentUserAdmin) return
         workersSub = db.collection("workers")
             .addSnapshotListener { snap, err ->
                 if (err != null) {
@@ -695,10 +710,10 @@ class MainActivity : AppCompatActivity() {
                         db.collection("account_pool").document(chosen.docId)
                             .update("isTaken", true)
 
-                        val passInfo = if (chosen.password.isBlank()) "пароль из базы Firestore" else "пароль: ${chosen.password}"
-                        val tgText = if (tgVal.isBlank()) "—" else tgVal
-                        val phoneText = if (phoneVal.isBlank()) "—" else phoneVal
-                        val metroText = if (metroVal.isBlank()) "—" else metroVal
+                        val passInfo = chosen.password.ifBlank { "из базы Firestore" }
+                        val tgText = tgVal.ifBlank { "—" }
+                        val phoneText = phoneVal.ifBlank { "—" }
+                        val metroText = metroVal.ifBlank { "—" }
 
                         AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
                             .setTitle("Данные для входа готовы")
@@ -767,9 +782,9 @@ class MainActivity : AppCompatActivity() {
                 tv1.textSize = 14f
 
                 var tv2 = TextView(this)
-                val tgDisplay = if (w.telegram.isBlank()) "—" else w.telegram
-                val phoneDisplay = if (w.phone.isBlank()) "—" else w.phone
-                val metroDisplay = if (w.metro.isBlank()) "—" else w.metro
+                val tgDisplay = w.telegram.ifBlank { "—" }
+                val phoneDisplay = w.phone.ifBlank { "—" }
+                val metroDisplay = w.metro.ifBlank { "—" }
                 tv2.text = buildString {
                     if (w.passwordHint.isNotBlank()) appendLine("Пароль: ${w.passwordHint}")
                     appendLine("Telegram: $tgDisplay")
@@ -892,9 +907,9 @@ class MainActivity : AppCompatActivity() {
     private fun formatWorkerSummary(userLogin: String): String {
         val contact = workersMap[userLogin.trim().lowercase(Locale.getDefault())]
         val tpaStr = if (contact?.tpaLabel.isNullOrBlank()) userLogin else "${contact?.tpaLabel} ($userLogin)"
-        val linkStr = if (contact?.telegram.isNullOrBlank()) "—" else contact?.telegram.orEmpty()
-        val phoneStr = if (contact?.phone.isNullOrBlank()) "—" else contact?.phone.orEmpty()
-        val metroStr = if (contact?.metro.isNullOrBlank()) "—" else contact?.metro.orEmpty()
+        val linkStr = contact?.telegram.orEmpty().ifBlank { "—" }
+        val phoneStr = contact?.phone.orEmpty().ifBlank { "—" }
+        val metroStr = contact?.metro.orEmpty().ifBlank { "—" }
         return "$tpaStr\n  Ссылка: $linkStr\n  Тел: $phoneStr\n  Метро: $metroStr"
     }
 
@@ -1190,6 +1205,28 @@ class MainActivity : AppCompatActivity() {
         return sdf.format(Date(ms))
     }
 
+    private fun showResult(order: MovingOrder, hours: Double) {
+        val summary = if (order.orderType == "HOURLY") {
+            val totalClient = hours * order.clientRatePerHour * order.workersCount
+            val workerShare = hours * order.workerRatePerHour
+            """
+            Часов к расчёту: ${formatHourVal(hours)}
+            Забрать с клиента: ${formatSum(totalClient)}
+            Твоя доля: ${formatSum(workerShare)}
+            """.trimIndent()
+        } else {
+            "Забрать с клиента: ${formatSum(order.fixedCash)}"
+        }
+
+        val cardLine = "Карта: ${order.cardNumber.ifBlank { "не указана" }}"
+
+        AlertDialog.Builder(this@MainActivity, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle("Заказ выполнен")
+            .setMessage("$summary\n$cardLine")
+            .setPositiveButton("ОК", null)
+            .show()
+    }
+
     // ---------------- ОТРИСОВКА ----------------
 
     private fun renderOrdersList() {
@@ -1317,9 +1354,9 @@ class MainActivity : AppCompatActivity() {
             for (loginItem in order.acceptedUsers) {
                 val info = workersMap[loginItem.trim().lowercase(Locale.getDefault())]
                 val tpaHeader = if (info?.tpaLabel.isNullOrBlank()) loginItem else "${info?.tpaLabel} ($loginItem)"
-                val linkStr = if (info?.telegram.isNullOrBlank()) "—" else info?.telegram.orEmpty()
+                val linkStr = info?.telegram.orEmpty().ifBlank { "—" }
                 val phoneStr = info?.phone.orEmpty()
-                val metroStr = if (info?.metro.isNullOrBlank()) "—" else info?.metro.orEmpty()
+                val metroStr = info?.metro.orEmpty().ifBlank { "—" }
 
                 val itemBlock = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
@@ -1379,7 +1416,7 @@ class MainActivity : AppCompatActivity() {
         calcTv.setLineSpacing(dp(3).toFloat(), 1f)
 
         var cardTv = TextView(this)
-        val cardValue = if (order.cardNumber.isBlank()) "не указана" else order.cardNumber
+        val cardValue = order.cardNumber.ifBlank { "не указана" }
         cardTv.text = "Карта: $cardValue"
         cardTv.textSize = 13f
         cardTv.setTypeface(Typeface.DEFAULT_BOLD)
@@ -1419,12 +1456,12 @@ class MainActivity : AppCompatActivity() {
         calcBox.addView(cardTv)
 
         card.addView(calcBox)
-        card.addView(buildCardActions(order, nowMs))
+        card.addView(buildCardActions(order))
 
         return card
     }
 
-    private fun buildCardActions(order: MovingOrder, nowMs: Long): View {
+    private fun buildCardActions(order: MovingOrder): View {
         val me = auth.currentUser?.email.orEmpty()
         val alreadyJoined = order.acceptedUsers.contains(me)
         val hasFreePlaces = order.acceptedUsers.size < order.workersCount
@@ -1463,67 +1500,55 @@ class MainActivity : AppCompatActivity() {
                 topActions.addView(closedLabel)
             }
 
-            if (order.startedAt == null) {
-                val startBtn = Button(this).apply {
-                    text = "СТАРТ"
+            if (alreadyJoined || isCurrentUserAdmin) {
+                val startedMs = order.startedAt
+                val actionBtn = Button(this).apply {
+                    text = if (startedMs == null) "СТАРТ" else "ЗАВЕРШИТЬ"
                     setTextColor(Color.WHITE)
                     setTypeface(Typeface.DEFAULT_BOLD)
-                    background = makeBtnBg("#D97706")
-                    layoutParams = LinearLayout.LayoutParams(0, dp(42), 1f).apply {
-                        marginEnd = dp(6)
-                    }
+                    background = makeBtnBg(if (startedMs == null) "#D97706" else "#1D4ED8")
+                    layoutParams = LinearLayout.LayoutParams(0, dp(42), 1f)
                     setOnClickListener {
-                        val patch = mutableMapOf<String, Any>(
-                            "status" to "IN_PROGRESS",
-                            "startedAt" to System.currentTimeMillis()
-                        )
-                        val nextUsers = order.acceptedUsers.toMutableList()
-                        val nextLogs = order.acceptLogs.toMutableList()
-                        if (me.isNotBlank() && !nextUsers.contains(me) && nextUsers.size < order.workersCount) {
-                            nextUsers.add(me)
-                            val stamp = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
-                            nextLogs.add("$me [$stamp]")
-                            patch["acceptedUsers"] = nextUsers
-                            patch["acceptLogs"] = nextLogs
+                        val ref = db.collection("orders").document(order.id)
+                        if (startedMs == null) {
+                            ref.update(
+                                mapOf(
+                                    "status" to "IN_PROGRESS",
+                                    "startedAt" to System.currentTimeMillis()
+                                )
+                            ).addOnFailureListener { err -> showToast("Ошибка старта: ${err.message}") }
+                        } else {
+                            AlertDialog.Builder(this@MainActivity, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                                .setTitle("Завершение заказа")
+                                .setMessage("Завершить заказ?")
+                                .setPositiveButton("Да") { _, _ ->
+                                    val endMs = System.currentTimeMillis()
+                                    val elapsed = (endMs - startedMs).coerceAtLeast(0L)
+                                    val finalHrs = if (order.orderType == "HOURLY") computeBillableHours(elapsed) else 0.0
+
+                                    val patch = mutableMapOf<String, Any>(
+                                        "status" to "DONE",
+                                        "finishedAt" to endMs
+                                    )
+                                    if (order.orderType == "HOURLY") {
+                                        patch["lockedHours"] = finalHrs
+                                    }
+
+                                    ref.update(patch)
+                                        .addOnSuccessListener {
+                                            showResult(order, finalHrs)
+                                        }
+                                        .addOnFailureListener { err ->
+                                            showToast("Ошибка завершения: ${err.message}")
+                                        }
+                                }
+                                .setNegativeButton("Нет", null)
+                                .show()
                         }
-                        db.collection("orders").document(order.id)
-                            .update(patch)
-                            .addOnFailureListener { err -> showToast("Ошибка старта: ${err.message}") }
                     }
                 }
-                topActions.addView(startBtn)
+                topActions.addView(actionBtn)
             }
-
-            val finishBtn = Button(this).apply {
-                text = "ЗАВЕРШИТЬ"
-                setTextColor(Color.WHITE)
-                setTypeface(Typeface.DEFAULT_BOLD)
-                background = makeBtnBg("#1D4ED8")
-                layoutParams = LinearLayout.LayoutParams(0, dp(42), 1f)
-                setOnClickListener {
-                    val endMs = System.currentTimeMillis()
-                    val startRef = order.startedAt ?: endMs
-                    val elapsed = (endMs - startRef).coerceAtLeast(0L)
-                    val finalHrs = if (order.orderType == "HOURLY") computeBillableHours(elapsed) else 0.0
-
-                    val patch = mutableMapOf<String, Any>(
-                        "status" to "DONE",
-                        "finishedAt" to endMs
-                    )
-                    if (order.startedAt == null) {
-                        patch["startedAt"] = startRef
-                    }
-                    if (order.orderType == "HOURLY") {
-                        patch["lockedHours"] = finalHrs
-                    }
-
-                    db.collection("orders").document(order.id)
-                        .update(patch)
-                        .addOnSuccessListener { showToast("Заказ выполнен") }
-                        .addOnFailureListener { err -> showToast("Ошибка завершения: ${err.message}") }
-                }
-            }
-            topActions.addView(finishBtn)
         }
 
         val bottomActions = LinearLayout(this).apply {
@@ -1542,7 +1567,7 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f).apply {
                 marginEnd = dp(6)
             }
-            setOnClickListener { openDetailsDialog(order, nowMs) }
+            setOnClickListener { openDetailsDialog(order, System.currentTimeMillis()) }
         }
 
         bottomActions.addView(detailsBtn)
@@ -1555,10 +1580,17 @@ class MainActivity : AppCompatActivity() {
                 background = makeBtnBg("#5C1D24")
                 layoutParams = LinearLayout.LayoutParams(dp(96), dp(40))
                 setOnClickListener {
-                    db.collection("orders").document(order.id)
-                        .delete()
-                        .addOnSuccessListener { showToast("Заявка удалена") }
-                        .addOnFailureListener { err -> showToast("Ошибка удаления: ${err.message}") }
+                    AlertDialog.Builder(this@MainActivity, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                        .setTitle("Удалить заявку?")
+                        .setMessage("Заявка «${order.title}» будет удалена.")
+                        .setPositiveButton("Удалить") { _, _ ->
+                            db.collection("orders").document(order.id)
+                                .delete()
+                                .addOnSuccessListener { showToast("Заявка удалена") }
+                                .addOnFailureListener { err -> showToast("Ошибка удаления: ${err.message}") }
+                        }
+                        .setNegativeButton("Отмена", null)
+                        .show()
                 }
             }
             bottomActions.addView(deleteBtn)
@@ -1584,21 +1616,21 @@ class MainActivity : AppCompatActivity() {
             "• Пока никто не принял"
         }
 
-        val cardText = if (order.cardNumber.isBlank()) "не указана" else order.cardNumber
-        val adminText = if (order.adminEmail.isBlank()) "не указан" else order.adminEmail
+        val cardText = order.cardNumber.ifBlank { "не указана" }
+        val adminText = order.adminEmail.ifBlank { "не указан" }
 
         val body = if (order.orderType == "FIXED") {
-            """
-            Админ: $adminText
-            Режим: Ставка
-            Мест: ${order.acceptedUsers.size}/${order.workersCount}
-            Касса: ${formatSum(order.fixedCash)}
-
-            Приняли:
-            $peopleBlock
-
-            Карта: $cardText
-            """.trimIndent()
+            buildString {
+                appendLine("Админ: $adminText")
+                appendLine("Режим: Ставка")
+                appendLine("Мест: ${order.acceptedUsers.size}/${order.workersCount}")
+                appendLine("Касса: ${formatSum(order.fixedCash)}")
+                appendLine()
+                appendLine("Приняли:")
+                appendLine(peopleBlock)
+                appendLine()
+                append("Карта: $cardText")
+            }
         } else {
             val startVal = order.startedAt
             val elapsed = when {
@@ -1613,22 +1645,22 @@ class MainActivity : AppCompatActivity() {
             val perWorker = if (order.workersCount > 0) workerSum / order.workersCount else workerSum
             val factTimeText = if (startVal != null) formatClock(elapsed) else "00:00:00"
 
-            """
-            Админ: $adminText
-            Режим: Почасовка
-            Факт время: $factTimeText
-            К расчёту: ${formatHourVal(hoursVal)} ч (мин. 2 ч, шаг 0.5 ч)
-            Мест: ${order.acceptedUsers.size}/${order.workersCount}
-
-            С клиента (${formatSum(order.clientRatePerHour)}/ч): ${formatSum(clientSum)}
-            Забрать грузчикам (${formatSum(order.workerRatePerHour)}/ч): ${formatSum(workerSum)}
-            На каждого грузчика: ${formatSum(perWorker)}
-
-            Приняли:
-            $peopleBlock
-
-            Карта: $cardText
-            """.trimIndent()
+            buildString {
+                appendLine("Админ: $adminText")
+                appendLine("Режим: Почасовка")
+                appendLine("Факт время: $factTimeText")
+                appendLine("К расчёту: ${formatHourVal(hoursVal)} ч (мин. 2 ч, шаг 0.5 ч)")
+                appendLine("Мест: ${order.acceptedUsers.size}/${order.workersCount}")
+                appendLine()
+                appendLine("С клиента (${formatSum(order.clientRatePerHour)}/ч): ${formatSum(clientSum)}")
+                appendLine("Забрать грузчикам (${formatSum(order.workerRatePerHour)}/ч): ${formatSum(workerSum)}")
+                appendLine("На каждого грузчика: ${formatSum(perWorker)}")
+                appendLine()
+                appendLine("Приняли:")
+                appendLine(peopleBlock)
+                appendLine()
+                append("Карта: $cardText")
+            }
         }
 
         AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
