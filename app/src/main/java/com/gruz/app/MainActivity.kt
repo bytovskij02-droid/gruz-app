@@ -24,7 +24,6 @@ import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
-import com.google.firebase.firestore.Query
 import java.text.SimpleDateFormat
 import java.util.Locale
 
@@ -38,8 +37,8 @@ class MainActivity : AppCompatActivity() {
         private const val STATUS_DONE = "Выполнена"
     }
 
-    private lateinit var auth: FirebaseAuth
-    private lateinit var db: FirebaseFirestore
+    private var auth: FirebaseAuth? = null
+    private var db: FirebaseFirestore? = null
 
     private var ordersListener: ListenerRegistration? = null
 
@@ -77,25 +76,38 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        auth = FirebaseAuth.getInstance()
-        db = FirebaseFirestore.getInstance()
+        try {
+            auth = FirebaseAuth.getInstance()
+            db = FirebaseFirestore.getInstance()
+        } catch (e: Exception) {
+            showToast("Ошибка Firebase: ${e.localizedMessage ?: "проверь конфиг"}")
+        }
 
-        buildInterface()
-        updateScreenState()
+        try {
+            buildInterface()
+            updateScreenState()
+        } catch (e: Exception) {
+            showToast("Ошибка запуска экрана: ${e.localizedMessage ?: e.javaClass.simpleName}")
+        }
     }
 
     override fun onStart() {
         super.onStart()
-        updateScreenState()
+        try {
+            updateScreenState()
+        } catch (e: Exception) {
+            showToast("Ошибка обновления: ${e.localizedMessage ?: e.javaClass.simpleName}")
+        }
     }
 
     override fun onStop() {
         super.onStop()
         ordersListener?.remove()
+        ordersListener = null
     }
 
     private fun currentUserEmail(): String {
-        return auth.currentUser?.email?.trim()?.lowercase(Locale.ROOT) ?: ""
+        return auth?.currentUser?.email?.trim()?.lowercase(Locale.ROOT) ?: ""
     }
 
     private fun isSuperAdmin(): Boolean {
@@ -226,6 +238,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun performEmailPasswordLogin() {
+        val firebaseAuth = auth
+        if (firebaseAuth == null) {
+            showToast("Авторизация не готова")
+            return
+        }
+
         val email = loginInput.text.toString().trim()
         val password = passwordInput.text.toString()
 
@@ -237,7 +255,7 @@ class MainActivity : AppCompatActivity() {
         loginBtn.isEnabled = false
         loginBtn.text = "ВХОД..."
 
-        auth.signInWithEmailAndPassword(email, password)
+        firebaseAuth.signInWithEmailAndPassword(email, password)
             .addOnSuccessListener {
                 loginBtn.isEnabled = true
                 loginBtn.text = "ВОЙТИ"
@@ -495,14 +513,16 @@ class MainActivity : AppCompatActivity() {
 
     private fun signOut() {
         ordersListener?.remove()
-        auth.signOut()
+        ordersListener = null
+        auth?.signOut()
         updateScreenState()
     }
 
     private fun updateScreenState() {
-        val user = auth.currentUser
+        val user = auth?.currentUser
         if (user == null) {
             ordersListener?.remove()
+            ordersListener = null
             authScreen.visibility = View.VISIBLE
             drawerLayout.visibility = View.GONE
             return
@@ -516,7 +536,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshSuperAdminUI() {
-        val email = auth.currentUser?.email ?: ""
+        val email = auth?.currentUser?.email ?: ""
         drawerEmailText.text = email
         val superAdmin = isSuperAdmin()
         drawerRoleText.text = if (superAdmin) "СУПЕРАДМИН" else email
@@ -526,32 +546,40 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun listenOrdersFeed() {
+        val firestore = db ?: return
         ordersListener?.remove()
-        ordersListener = db.collection("orders")
-            .orderBy("createdAt", Query.Direction.DESCENDING)
+        ordersListener = firestore.collection("orders")
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
-                    showToast("Ошибка ленты: ${error.localizedMessage}")
+                    showToast("Ошибка ленты: ${error.localizedMessage ?: "доступ/сеть"}")
                     return@addSnapshotListener
                 }
 
-                val list = snapshot?.documents?.map { doc ->
-                    OrderItem(
-                        id = doc.id,
-                        text = doc.getString("text") ?: "",
-                        status = doc.getString("status") ?: STATUS_NEW,
-                        createdBy = doc.getString("createdBy") ?: "",
-                        takenBy = doc.getString("takenBy") ?: "",
-                        createdAt = doc.getTimestamp("createdAt"),
-                        startedAt = doc.getTimestamp("startedAt"),
-                        completedAt = doc.getTimestamp("completedAt"),
-                        calculationNote = doc.getString("calculationNote") ?: ""
-                    )
-                } ?: emptyList()
+                try {
+                    val list = snapshot?.documents?.mapNotNull { doc ->
+                        try {
+                            OrderItem(
+                                id = doc.id,
+                                text = doc.get("text")?.toString() ?: "",
+                                status = doc.get("status")?.toString() ?: STATUS_NEW,
+                                createdBy = doc.get("createdBy")?.toString() ?: "",
+                                takenBy = doc.get("takenBy")?.toString() ?: "",
+                                createdAt = doc.getTimestamp("createdAt"),
+                                startedAt = doc.getTimestamp("startedAt"),
+                                completedAt = doc.getTimestamp("completedAt"),
+                                calculationNote = doc.get("calculationNote")?.toString() ?: ""
+                            )
+                        } catch (_: Exception) {
+                            null
+                        }
+                    }?.sortedByDescending { it.createdAt?.toDate()?.time ?: 0L } ?: emptyList()
 
-                cachedOrders = list
-                updateStats()
-                renderOrders()
+                    cachedOrders = list
+                    updateStats()
+                    renderOrders()
+                } catch (e: Exception) {
+                    showToast("Ошибка разбора заявок: ${e.localizedMessage ?: e.javaClass.simpleName}")
+                }
             }
     }
 
@@ -925,7 +953,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun createOrderInFirestore(orderText: String) {
-        val email = auth.currentUser?.email ?: return
+        val firestore = db ?: return
+        val email = auth?.currentUser?.email ?: return
         val data = hashMapOf(
             "text" to orderText,
             "status" to STATUS_NEW,
@@ -937,21 +966,22 @@ class MainActivity : AppCompatActivity() {
             "calculationNote" to ""
         )
 
-        db.collection("orders")
+        firestore.collection("orders")
             .add(data)
             .addOnSuccessListener {
                 showToast("Заявка добавлена")
             }
             .addOnFailureListener { e ->
-                showToast("Ошибка создания: ${e.localizedMessage}")
+                showToast("Ошибка создания: ${e.localizedMessage ?: "сбой"}")
             }
     }
 
     private fun acceptOrderFirstWins(orderId: String) {
-        val myEmail = auth.currentUser?.email ?: return
-        val docRef = db.collection("orders").document(orderId)
+        val firestore = db ?: return
+        val myEmail = auth?.currentUser?.email ?: return
+        val docRef = firestore.collection("orders").document(orderId)
 
-        db.runTransaction { transaction ->
+        firestore.runTransaction { transaction ->
             val snapshot = transaction.get(docRef)
             val currentStatus = snapshot.getString("status") ?: STATUS_NEW
             val alreadyTakenBy = snapshot.getString("takenBy") ?: ""
@@ -975,24 +1005,26 @@ class MainActivity : AppCompatActivity() {
             if (e.message?.contains("ALREADY_TAKEN") == true) {
                 showToast("Заявку уже забрали")
             } else {
-                showToast("Ошибка принятия: ${e.localizedMessage}")
+                showToast("Ошибка принятия: ${e.localizedMessage ?: "сбой"}")
             }
         }
     }
 
     private fun startOrderTimer(orderId: String) {
-        db.collection("orders").document(orderId)
+        val firestore = db ?: return
+        firestore.collection("orders").document(orderId)
             .update("startedAt", Timestamp.now())
             .addOnSuccessListener {
                 showToast("Старт зафиксирован")
             }
             .addOnFailureListener { e ->
-                showToast("Ошибка старта: ${e.localizedMessage}")
+                showToast("Ошибка старта: ${e.localizedMessage ?: "сбой"}")
             }
     }
 
     private fun completeOrder(orderId: String) {
-        db.collection("orders").document(orderId)
+        val firestore = db ?: return
+        firestore.collection("orders").document(orderId)
             .update(
                 mapOf(
                     "status" to STATUS_DONE,
@@ -1003,33 +1035,35 @@ class MainActivity : AppCompatActivity() {
                 showToast("Заявка завершена")
             }
             .addOnFailureListener { e ->
-                showToast("Ошибка завершения: ${e.localizedMessage}")
+                showToast("Ошибка завершения: ${e.localizedMessage ?: "сбой"}")
             }
     }
 
     private fun saveCalculation(orderId: String, calcText: String) {
-        db.collection("orders").document(orderId)
+        val firestore = db ?: return
+        firestore.collection("orders").document(orderId)
             .update("calculationNote", calcText)
             .addOnSuccessListener {
                 showToast("Расчёт сохранён")
             }
             .addOnFailureListener { e ->
-                showToast("Ошибка расчёта: ${e.localizedMessage}")
+                showToast("Ошибка расчёта: ${e.localizedMessage ?: "сбой"}")
             }
     }
 
     private fun confirmDeleteOrder(order: OrderItem) {
+        val firestore = db ?: return
         AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
             .setTitle("Удалить заявку?")
             .setMessage(order.text)
             .setPositiveButton("Удалить") { _, _ ->
-                db.collection("orders").document(order.id)
+                firestore.collection("orders").document(order.id)
                     .delete()
                     .addOnSuccessListener {
                         showToast("Заявка удалена")
                     }
                     .addOnFailureListener { e ->
-                        showToast("Ошибка удаления: ${e.localizedMessage}")
+                        showToast("Ошибка удаления: ${e.localizedMessage ?: "сбой"}")
                     }
             }
             .setNegativeButton("Отмена", null)
