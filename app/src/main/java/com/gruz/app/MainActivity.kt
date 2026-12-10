@@ -253,21 +253,19 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, dp(4), 0, dp(18))
         }
 
-        val emailField = EditText(this).apply {
-            hint = "Логин (email)"
-            inputType = InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
-            applyDarkStyle()
-        }
+        var emailField = EditText(this)
+        emailField.hint = "Логин (email)"
+        emailField.inputType = InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+        emailField.applyDarkStyle()
 
-        val passField = EditText(this).apply {
-            hint = "Пароль"
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-            applyDarkStyle()
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(10) }
-        }
+        var passField = EditText(this)
+        passField.hint = "Пароль"
+        passField.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        passField.applyDarkStyle()
+        passField.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(10) }
 
         val signInBtn = Button(this).apply {
             text = "ВОЙТИ"
@@ -613,47 +611,42 @@ class MainActivity : AppCompatActivity() {
             if (acc.password.isBlank()) acc.login else "${acc.login} (пароль: ${acc.password})"
         }
 
-        val accountSpinner = Spinner(this).apply {
-            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, labels)
-            setBackgroundColor(Color.parseColor("#262C38"))
-        }
+        var accountSpinner = Spinner(this)
+        accountSpinner.adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, labels)
+        accountSpinner.setBackgroundColor(Color.parseColor("#262C38"))
 
-        val tpaInput = EditText(this).apply {
-            hint = "ТПА (например, 30 ТПА, необязательно)"
-            applyDarkStyle()
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(10) }
-        }
+        var tpaInput = EditText(this)
+        tpaInput.hint = "ТПА (например, 30 ТПА, необязательно)"
+        tpaInput.applyDarkStyle()
+        tpaInput.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(10) }
 
-        val tgInput = EditText(this).apply {
-            hint = "Telegram (ссылка https://t.me/... или @username)"
-            applyDarkStyle()
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(10) }
-        }
+        var tgInput = EditText(this)
+        tgInput.hint = "Telegram (ссылка https://t.me/... или @username)"
+        tgInput.applyDarkStyle()
+        tgInput.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(10) }
 
-        val phoneInput = EditText(this).apply {
-            hint = "Номер телефона"
-            inputType = InputType.TYPE_CLASS_PHONE
-            applyDarkStyle()
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(10) }
-        }
+        var phoneInput = EditText(this)
+        phoneInput.hint = "Номер телефона"
+        phoneInput.inputType = InputType.TYPE_CLASS_PHONE
+        phoneInput.applyDarkStyle()
+        phoneInput.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(10) }
 
-        val metroInput = EditText(this).apply {
-            hint = "Ближайшая станция метро"
-            applyDarkStyle()
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(10) }
-        }
+        var metroInput = EditText(this)
+        metroInput.hint = "Ближайшая станция метро"
+        metroInput.applyDarkStyle()
+        metroInput.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(10) }
 
         form.addView(selectLabel)
         form.addView(accountSpinner)
@@ -738,11 +731,10 @@ class MainActivity : AppCompatActivity() {
 
         val sorted = workersMap.values.sortedBy { w -> w.login.lowercase(Locale.getDefault()) }
         if (sorted.isEmpty()) {
-            val emptyTv = TextView(this).apply {
-                text = "Пока нет добавленных пользователей. Нажми кнопку выше, чтобы выбрать логин и вбить ТГ, телефон и метро."
-                setTextColor(Color.parseColor("#A0A8B8"))
-                setPadding(0, dp(12), 0, 0)
-            }
+            var emptyTv = TextView(this)
+            emptyTv.text = "Пока нет добавленных пользователей. Нажми кнопку выше, чтобы выбрать логин и вбить ТГ, телефон и метро."
+            emptyTv.setTextColor(Color.parseColor("#A0A8B8"))
+            emptyTv.setPadding(0, dp(12), 0, 0)
             box.addView(emptyTv)
         } else {
             for (w in sorted) {
@@ -758,27 +750,25 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 val tpaPart = if (w.tpaLabel.isBlank()) "" else " (${w.tpaLabel})"
-                val tv1 = TextView(this).apply {
-                    text = "Логин: ${w.login}$tpaPart"
-                    setTextColor(Color.WHITE)
-                    setTypeface(typeface, Typeface.BOLD)
-                    textSize = 14f
-                }
+                var tv1 = TextView(this)
+                tv1.text = "Логин: ${w.login}$tpaPart"
+                tv1.setTextColor(Color.WHITE)
+                tv1.setTypeface(tv1.typeface, Typeface.BOLD)
+                tv1.textSize = 14f
 
-                val tv2 = TextView(this).apply {
-                    val tgDisplay = if (w.telegram.isBlank()) "—" else w.telegram
-                    val phoneDisplay = if (w.phone.isBlank()) "—" else w.phone
-                    val metroDisplay = if (w.metro.isBlank()) "—" else w.metro
-                    text = buildString {
-                        if (w.passwordHint.isNotBlank()) appendLine("Пароль: ${w.passwordHint}")
-                        appendLine("Telegram: $tgDisplay")
-                        appendLine("Тел: $phoneDisplay")
-                        append("Метро: $metroDisplay")
-                    }
-                    setTextColor(Color.parseColor("#CBD5E1"))
-                    textSize = 13f
-                    setPadding(0, dp(4), 0, 0)
+                var tv2 = TextView(this)
+                val tgDisplay = if (w.telegram.isBlank()) "—" else w.telegram
+                val phoneDisplay = if (w.phone.isBlank()) "—" else w.phone
+                val metroDisplay = if (w.metro.isBlank()) "—" else w.metro
+                tv2.text = buildString {
+                    if (w.passwordHint.isNotBlank()) appendLine("Пароль: ${w.passwordHint}")
+                    appendLine("Telegram: $tgDisplay")
+                    appendLine("Тел: $phoneDisplay")
+                    append("Метро: $metroDisplay")
                 }
+                tv2.setTextColor(Color.parseColor("#CBD5E1"))
+                tv2.textSize = 13f
+                tv2.setPadding(0, dp(4), 0, 0)
 
                 card.addView(tv1)
                 card.addView(tv2)
@@ -813,42 +803,38 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, 0, 0, dp(8))
         }
 
-        val tpaInput = EditText(this).apply {
-            hint = "ТПА (необязательно)"
-            setText(existing.tpaLabel)
-            applyDarkStyle()
-        }
+        var tpaInput = EditText(this)
+        tpaInput.hint = "ТПА (необязательно)"
+        tpaInput.setText(existing.tpaLabel)
+        tpaInput.applyDarkStyle()
 
-        val tgInput = EditText(this).apply {
-            hint = "Telegram (ссылка или @username)"
-            setText(existing.telegram)
-            applyDarkStyle()
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(10) }
-        }
+        var tgInput = EditText(this)
+        tgInput.hint = "Telegram (ссылка или @username)"
+        tgInput.setText(existing.telegram)
+        tgInput.applyDarkStyle()
+        tgInput.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(10) }
 
-        val phoneInput = EditText(this).apply {
-            hint = "Номер телефона"
-            setText(existing.phone)
-            inputType = InputType.TYPE_CLASS_PHONE
-            applyDarkStyle()
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(10) }
-        }
+        var phoneInput = EditText(this)
+        phoneInput.hint = "Номер телефона"
+        phoneInput.setText(existing.phone)
+        phoneInput.inputType = InputType.TYPE_CLASS_PHONE
+        phoneInput.applyDarkStyle()
+        phoneInput.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(10) }
 
-        val metroInput = EditText(this).apply {
-            hint = "Ближайшая станция метро"
-            setText(existing.metro)
-            applyDarkStyle()
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(10) }
-        }
+        var metroInput = EditText(this)
+        metroInput.hint = "Ближайшая станция метро"
+        metroInput.setText(existing.metro)
+        metroInput.applyDarkStyle()
+        metroInput.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(10) }
 
         form.addView(loginInfo)
         form.addView(tpaInput)
@@ -919,10 +905,9 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(18), dp(16), dp(18), dp(16))
         }
 
-        val titleInput = EditText(this).apply {
-            hint = "Описание заказа (адрес, этажи, вес...)"
-            applyDarkStyle()
-        }
+        var titleInput = EditText(this)
+        titleInput.hint = "Описание заказа (адрес, этажи, вес...)"
+        titleInput.applyDarkStyle()
 
         val modeLabel = TextView(this).apply {
             text = "Режим оплаты:"
@@ -931,21 +916,19 @@ class MainActivity : AppCompatActivity() {
         }
 
         val modes = listOf("Почасовка", "Ставка")
-        val modeSpinner = Spinner(this).apply {
-            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, modes)
-            setBackgroundColor(Color.parseColor("#262C38"))
-        }
+        var modeSpinner = Spinner(this)
+        modeSpinner.adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, modes)
+        modeSpinner.setBackgroundColor(Color.parseColor("#262C38"))
 
-        val countInput = EditText(this).apply {
-            hint = "Нужно человек N (например, 2, 3, 5...)"
-            setText("3")
-            inputType = InputType.TYPE_CLASS_NUMBER
-            applyDarkStyle()
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(10) }
-        }
+        var countInput = EditText(this)
+        countInput.hint = "Нужно человек N (например, 2, 3, 5...)"
+        countInput.setText("3")
+        countInput.inputType = InputType.TYPE_CLASS_NUMBER
+        countInput.applyDarkStyle()
+        countInput.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(10) }
 
         val hourlyBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -955,45 +938,41 @@ class MainActivity : AppCompatActivity() {
             ).apply { topMargin = dp(10) }
         }
 
-        val clientRateInput = EditText(this).apply {
-            hint = "Ставка клиента за час"
-            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
-            applyDarkStyle()
-        }
+        var clientRateInput = EditText(this)
+        clientRateInput.hint = "Ставка клиента за час"
+        clientRateInput.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+        clientRateInput.applyDarkStyle()
 
-        val workerRateInput = EditText(this).apply {
-            hint = "Ставка грузчика за час"
-            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
-            applyDarkStyle()
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(10) }
-        }
+        var workerRateInput = EditText(this)
+        workerRateInput.hint = "Ставка грузчика за час"
+        workerRateInput.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+        workerRateInput.applyDarkStyle()
+        workerRateInput.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(10) }
 
         hourlyBox.addView(clientRateInput)
         hourlyBox.addView(workerRateInput)
 
-        val fixedCashInput = EditText(this).apply {
-            hint = "Касса за заказ"
-            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
-            applyDarkStyle()
-            visibility = View.GONE
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(10) }
-        }
+        var fixedCashInput = EditText(this)
+        fixedCashInput.hint = "Касса за заказ"
+        fixedCashInput.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+        fixedCashInput.applyDarkStyle()
+        fixedCashInput.visibility = View.GONE
+        fixedCashInput.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(10) }
 
-        val cardInput = EditText(this).apply {
-            hint = "Карта для этого заказа"
-            inputType = InputType.TYPE_CLASS_TEXT
-            applyDarkStyle()
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(10) }
-        }
+        var cardInput = EditText(this)
+        cardInput.hint = "Карта для этого заказа"
+        cardInput.inputType = InputType.TYPE_CLASS_TEXT
+        cardInput.applyDarkStyle()
+        cardInput.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(10) }
 
         modeSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {
@@ -1215,13 +1194,12 @@ class MainActivity : AppCompatActivity() {
         }
 
         if (filtered.isEmpty()) {
-            val emptyCard = TextView(this).apply {
-                text = "Заявок пока нет"
-                textSize = 15f
-                setTextColor(Color.parseColor("#9BA3B4"))
-                setPadding(dp(16), dp(16), dp(16), dp(16))
-                background = makeCardBg("#181C24", "#272D3A")
-            }
+            var emptyCard = TextView(this)
+            emptyCard.text = "Заявок пока нет"
+            emptyCard.textSize = 15f
+            emptyCard.setTextColor(Color.parseColor("#9BA3B4"))
+            emptyCard.setPadding(dp(16), dp(16), dp(16), dp(16))
+            emptyCard.background = makeCardBg("#181C24", "#272D3A")
             ordersListLayout.addView(emptyCard)
             return
         }
@@ -1260,48 +1238,43 @@ class MainActivity : AppCompatActivity() {
             gravity = Gravity.CENTER_VERTICAL
         }
 
-        val statusTv = TextView(this).apply {
-            val modeName = if (order.orderType == "HOURLY") "Почасовка" else "Ставка"
-            text = "$statusTextStr  ($modeName, мест: ${order.acceptedUsers.size}/${order.workersCount})"
-            textSize = 13f
-            setTypeface(typeface, Typeface.BOLD)
-            setTextColor(statusClr)
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        }
+        var statusTv = TextView(this)
+        val modeName = if (order.orderType == "HOURLY") "Почасовка" else "Ставка"
+        statusTv.text = "$statusTextStr  ($modeName, мест: ${order.acceptedUsers.size}/${order.workersCount})"
+        statusTv.textSize = 13f
+        statusTv.setTypeface(statusTv.typeface, Typeface.BOLD)
+        statusTv.setTextColor(statusClr)
+        statusTv.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
 
-        val dateTv = TextView(this).apply {
-            text = if (order.createdAt > 0L) formatDateShort(order.createdAt) else ""
-            textSize = 12f
-            setTextColor(Color.parseColor("#8D96A8"))
-        }
+        var dateTv = TextView(this)
+        dateTv.text = if (order.createdAt > 0L) formatDateShort(order.createdAt) else ""
+        dateTv.textSize = 12f
+        dateTv.setTextColor(Color.parseColor("#8D96A8"))
 
         topLine.addView(statusTv)
         topLine.addView(dateTv)
 
-        val titleTv = TextView(this).apply {
-            text = order.title
-            textSize = 16f
-            setTypeface(typeface, Typeface.BOLD)
-            setTextColor(Color.WHITE)
-            setPadding(0, dp(6), 0, dp(4))
-        }
+        var titleTv = TextView(this)
+        titleTv.text = order.title
+        titleTv.textSize = 16f
+        titleTv.setTypeface(titleTv.typeface, Typeface.BOLD)
+        titleTv.setTextColor(Color.WHITE)
+        titleTv.setPadding(0, dp(6), 0, dp(4))
 
-        val adminTv = TextView(this).apply {
-            visibility = if (order.adminEmail.isBlank()) View.GONE else View.VISIBLE
-            text = "Админ: ${order.adminEmail}"
-            textSize = 12f
-            setTextColor(Color.parseColor("#94A3B8"))
-            setPadding(0, 0, 0, dp(4))
-        }
+        var adminTv = TextView(this)
+        adminTv.visibility = if (order.adminEmail.isBlank()) View.GONE else View.VISIBLE
+        adminTv.text = "Админ: ${order.adminEmail}"
+        adminTv.textSize = 12f
+        adminTv.setTextColor(Color.parseColor("#94A3B8"))
+        adminTv.setPadding(0, 0, 0, dp(4))
 
         val logList = if (order.acceptLogs.isNotEmpty()) order.acceptLogs else order.acceptedUsers
-        val acceptedTv = TextView(this).apply {
-            visibility = if (logList.isEmpty()) View.GONE else View.VISIBLE
-            text = "Приняли (${order.acceptedUsers.size}/${order.workersCount}): ${logList.joinToString(", ")}"
-            textSize = 12f
-            setTextColor(Color.parseColor("#F59E0B"))
-            setPadding(0, 0, 0, dp(6))
-        }
+        var acceptedTv = TextView(this)
+        acceptedTv.visibility = if (logList.isEmpty()) View.GONE else View.VISIBLE
+        acceptedTv.text = "Приняли (${order.acceptedUsers.size}/${order.workersCount}): ${logList.joinToString(", ")}"
+        acceptedTv.textSize = 12f
+        acceptedTv.setTextColor(Color.parseColor("#F59E0B"))
+        acceptedTv.setPadding(0, 0, 0, dp(6))
 
         card.addView(topLine)
         card.addView(titleTv)
@@ -1319,13 +1292,12 @@ class MainActivity : AppCompatActivity() {
                 ).apply { bottomMargin = dp(8) }
             }
 
-            val boxHeader = TextView(this).apply {
-                text = "Приняли заказ (ТПА, ссылка, тел, метро):"
-                textSize = 12f
-                setTypeface(typeface, Typeface.BOLD)
-                setTextColor(Color.parseColor("#93C5FD"))
-                setPadding(0, 0, 0, dp(4))
-            }
+            var boxHeader = TextView(this)
+            boxHeader.text = "Приняли заказ (ТПА, ссылка, тел, метро):"
+            boxHeader.textSize = 12f
+            boxHeader.setTypeface(boxHeader.typeface, Typeface.BOLD)
+            boxHeader.setTextColor(Color.parseColor("#93C5FD"))
+            boxHeader.setPadding(0, 0, 0, dp(4))
             contactsBox.addView(boxHeader)
 
             for (loginItem in order.acceptedUsers) {
@@ -1340,36 +1312,32 @@ class MainActivity : AppCompatActivity() {
                     setPadding(0, dp(4), 0, dp(6))
                 }
 
-                val loginLine = TextView(this).apply {
-                    text = "• $tpaHeader"
-                    textSize = 13f
-                    setTypeface(typeface, Typeface.BOLD)
-                    setTextColor(Color.WHITE)
-                }
+                var loginLine = TextView(this)
+                loginLine.text = "• $tpaHeader"
+                loginLine.textSize = 13f
+                loginLine.setTypeface(loginLine.typeface, Typeface.BOLD)
+                loginLine.setTextColor(Color.WHITE)
 
-                val linkLine = TextView(this).apply {
-                    text = "   Ссылка: $linkStr"
-                    textSize = 12f
-                    setTextColor(Color.parseColor("#CBD5E1"))
-                }
+                var linkLine = TextView(this)
+                linkLine.text = "   Ссылка: $linkStr"
+                linkLine.textSize = 12f
+                linkLine.setTextColor(Color.parseColor("#CBD5E1"))
 
-                val phoneLine = TextView(this).apply {
-                    text = if (phoneStr.isBlank()) "   Тел: —" else "   Тел: $phoneStr (нажми для звонка)"
-                    textSize = 12f
-                    setTextColor(if (phoneStr.isBlank()) Color.parseColor("#94A3B8") else Color.parseColor("#34D399"))
-                    if (phoneStr.isNotBlank()) {
-                        setOnClickListener {
-                            val callIntent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$phoneStr"))
-                            startActivity(callIntent)
-                        }
+                var phoneLine = TextView(this)
+                phoneLine.text = if (phoneStr.isBlank()) "   Тел: —" else "   Тел: $phoneStr (нажми для звонка)"
+                phoneLine.textSize = 12f
+                phoneLine.setTextColor(if (phoneStr.isBlank()) Color.parseColor("#94A3B8") else Color.parseColor("#34D399"))
+                if (phoneStr.isNotBlank()) {
+                    phoneLine.setOnClickListener {
+                        val callIntent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$phoneStr"))
+                        startActivity(callIntent)
                     }
                 }
 
-                val metroLine = TextView(this).apply {
-                    text = "   Метро: $metroStr"
-                    textSize = 12f
-                    setTextColor(Color.parseColor("#FBBF24"))
-                }
+                var metroLine = TextView(this)
+                metroLine.text = "   Метро: $metroStr"
+                metroLine.textSize = 12f
+                metroLine.setTextColor(Color.parseColor("#FBBF24"))
 
                 itemBlock.addView(loginLine)
                 itemBlock.addView(linkLine)
@@ -1391,20 +1359,18 @@ class MainActivity : AppCompatActivity() {
             ).apply { topMargin = dp(2); bottomMargin = dp(8) }
         }
 
-        val calcTv = TextView(this).apply {
-            textSize = 14f
-            setTextColor(Color.parseColor("#E5E9F0"))
-            lineSpacingExtra = dp(3).toFloat()
-        }
+        var calcTv = TextView(this)
+        calcTv.textSize = 14f
+        calcTv.setTextColor(Color.parseColor("#E5E9F0"))
+        calcTv.setLineSpacing(dp(3).toFloat(), 1f)
 
-        val cardTv = TextView(this).apply {
-            val cardValue = if (order.cardNumber.isBlank()) "не указана" else order.cardNumber
-            text = "Карта: $cardValue"
-            textSize = 13f
-            setTypeface(typeface, Typeface.BOLD)
-            setTextColor(Color.parseColor("#93C5FD"))
-            setPadding(0, dp(6), 0, 0)
-        }
+        var cardTv = TextView(this)
+        val cardValue = if (order.cardNumber.isBlank()) "не указана" else order.cardNumber
+        cardTv.text = "Карта: $cardValue"
+        cardTv.textSize = 13f
+        cardTv.setTypeface(cardTv.typeface, Typeface.BOLD)
+        cardTv.setTextColor(Color.parseColor("#93C5FD"))
+        cardTv.setPadding(0, dp(6), 0, 0)
 
         if (order.orderType == "FIXED") {
             calcTv.text = "Касса: ${formatSum(order.fixedCash)}"
@@ -1471,15 +1437,14 @@ class MainActivity : AppCompatActivity() {
                 }
                 topActions.addView(acceptBtn)
             } else if (!hasFreePlaces && !alreadyJoined) {
-                val closedLabel = TextView(this).apply {
-                    text = "Набор закрыт (${order.acceptedUsers.size}/${order.workersCount})"
-                    textSize = 12f
-                    setTypeface(typeface, Typeface.BOLD)
-                    setTextColor(Color.parseColor("#9BA3B4"))
-                    gravity = Gravity.CENTER_VERTICAL
-                    layoutParams = LinearLayout.LayoutParams(0, dp(42), 1f).apply {
-                        marginEnd = dp(6)
-                    }
+                var closedLabel = TextView(this)
+                closedLabel.text = "Набор закрыт (${order.acceptedUsers.size}/${order.workersCount})"
+                closedLabel.textSize = 12f
+                closedLabel.setTypeface(closedLabel.typeface, Typeface.BOLD)
+                closedLabel.setTextColor(Color.parseColor("#9BA3B4"))
+                closedLabel.gravity = Gravity.CENTER_VERTICAL
+                closedLabel.layoutParams = LinearLayout.LayoutParams(0, dp(42), 1f).apply {
+                    marginEnd = dp(6)
                 }
                 topActions.addView(closedLabel)
             }
