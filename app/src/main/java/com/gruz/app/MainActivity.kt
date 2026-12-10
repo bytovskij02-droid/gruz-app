@@ -43,22 +43,19 @@ class MainActivity : AppCompatActivity() {
 
     private var ordersListener: ListenerRegistration? = null
 
-    private var currentFilter: String = "ALL" // "ALL" или "MINE"
+    private var currentFilter: String = "ALL"
     private var cachedOrders: List<OrderItem> = emptyList()
 
-    // UI элементы
     private lateinit var rootContainer: FrameLayout
     private lateinit var authScreen: LinearLayout
     private lateinit var drawerLayout: DrawerLayout
     private lateinit var screenTitleText: TextView
     private lateinit var ordersListContainer: LinearLayout
 
-    // Вход по логину и паролю
     private lateinit var loginInput: EditText
     private lateinit var passwordInput: EditText
     private lateinit var loginBtn: Button
 
-    // Боковое меню (шторка)
     private lateinit var drawerEmailText: TextView
     private lateinit var drawerRoleText: TextView
     private lateinit var drawerStatsCard: LinearLayout
@@ -163,7 +160,7 @@ class MainActivity : AppCompatActivity() {
             loginInput = EditText(this@MainActivity).apply {
                 hint = "Логин"
                 inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
-                singleLine = true
+                maxLines = 1
                 textSize = 15f
                 setTextColor(Color.WHITE)
                 setHintTextColor(Color.parseColor("#64748B"))
@@ -174,7 +171,7 @@ class MainActivity : AppCompatActivity() {
             passwordInput = EditText(this@MainActivity).apply {
                 hint = "Пароль"
                 inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-                singleLine = true
+                maxLines = 1
                 textSize = 15f
                 setTextColor(Color.WHITE)
                 setHintTextColor(Color.parseColor("#64748B"))
@@ -259,7 +256,6 @@ class MainActivity : AppCompatActivity() {
             setBackgroundColor(Color.parseColor("#121417"))
         }
 
-        // Главный экран: только лента и шапка с тремя полосками
         val mainContent = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.parseColor("#121417"))
@@ -329,7 +325,6 @@ class MainActivity : AppCompatActivity() {
             )
         )
 
-        // Боковое меню (три полосочки сверху слева)
         val drawerMenuScroll = ScrollView(this).apply {
             setBackgroundColor(Color.parseColor("#181B20"))
             isFillViewport = true
@@ -697,7 +692,6 @@ class MainActivity : AppCompatActivity() {
         val isMine = order.takenBy.equals(currentUserEmail(), ignoreCase = true)
         val superAdmin = isSuperAdmin()
 
-        // Новый заказ: внизу зелёная кнопка ПРИНЯТЬ
         if (order.status == STATUS_NEW) {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -732,7 +726,6 @@ class MainActivity : AppCompatActivity() {
 
             card.addView(row)
         } else if (order.status == STATUS_IN_PROGRESS && (isMine || superAdmin)) {
-            // Заказ в работе: СТАРТ, ЗАВЕРШИТЬ, РАСЧЁТ
             val row1 = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 setPadding(0, dp(12), 0, 0)
