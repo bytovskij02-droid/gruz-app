@@ -42,7 +42,8 @@ data class OrderItem(
     val workerRatePerHour: Double = 0.0,
     val fixedCash: Double = 0.0,
     val cardNumber: String = "",
-    val acceptedBy: String? = null,
+    val acceptedUsers: List<String> = emptyList(),
+    val acceptLogs: List<String> = emptyList(),
     val createdAt: Long = 0L,
     val startedAt: Long? = null,
     val finishedAt: Long? = null,
@@ -280,7 +281,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         val info = TextView(this).apply {
-            text = "$email\nСУПЕРАДМИН\nВсего: $total • Новых: $newCount • В работе: $activeCount"
+            text = "$email\nВсего: $total • Новых: $newCount • В работе: $activeCount"
             setTextColor(Color.parseColor("#D6DCE8"))
             textSize = 13f
             setPadding(0, 0, 0, dp(14))
@@ -290,11 +291,6 @@ class MainActivity : AppCompatActivity() {
             text = "Все заявки"
             setTextColor(Color.WHITE)
             background = buttonDrawable("#262C38")
-            setOnClickListener {
-                filterMode = "ALL"
-                headerTitleText.text = "Лента заявок"
-                renderOrders()
-            }
         }
 
         val btnMyActive = Button(this).apply {
@@ -305,11 +301,6 @@ class MainActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(8) }
-            setOnClickListener {
-                filterMode = "MY_ACTIVE"
-                headerTitleText.text = "Мои в работе"
-                renderOrders()
-            }
         }
 
         val btnCreate = Button(this).apply {
@@ -320,7 +311,6 @@ class MainActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(8) }
-            setOnClickListener { showCreateOrderDialog() }
         }
 
         val btnLogout = Button(this).apply {
@@ -331,10 +321,6 @@ class MainActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(16) }
-            setOnClickListener {
-                auth.signOut()
-                refreshScreen()
-            }
         }
 
         val dialog = AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
@@ -401,8 +387,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         val workersInput = EditText(this).apply {
-            hint = "Кол-во человек (например, 2)"
-            setText("2")
+            hint = "Нужно человек N (например, 2, 3, 5...)"
+            setText("3")
             inputType = InputType.TYPE_CLASS_NUMBER
             styleDarkInput()
             layoutParams = LinearLayout.LayoutParams(
@@ -426,7 +412,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         val workerRateInput = EditText(this).apply {
-            hint = "Ставка грузчику за час (например, 225 / 250)"
+            hint = "Ставка грузчику за час (любая сумма)"
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
             styleDarkInput()
             layoutParams = LinearLayout.LayoutParams(
@@ -503,6 +489,8 @@ class MainActivity : AppCompatActivity() {
                     "status" to "NEW",
                     "workersCount" to workers,
                     "cardNumber" to card,
+                    "acceptedUsers" to emptyList<String>(),
+                    "acceptLogs" to emptyList<String>(),
                     "createdAt" to System.currentTimeMillis()
                 )
 
@@ -530,6 +518,7 @@ class MainActivity : AppCompatActivity() {
 
     // ---------------- FIRESTORE И РАСЧЁТЫ ----------------
 
+    @Suppress("UNCHECKED_CAST")
     private fun subscribeToOrders() {
         ordersListener = db.collection("orders")
             .orderBy("createdAt", Query.Direction.DESCENDING)
@@ -540,6 +529,12 @@ class MainActivity : AppCompatActivity() {
                 }
                 val docs = snapshot?.documents.orEmpty()
                 allOrders = docs.map { doc ->
+                    val rawAccepted = doc.get("acceptedUsers") as? List<*>
+                    val acceptedList = rawAccepted?.mapNotNull { it?.toString() } ?: emptyList()
+
+                    val rawLogs = doc.get("acceptLogs") as? List<*>
+                    val logsList = rawLogs?.mapNotNull { it?.toString() } ?: emptyList()
+
                     OrderItem(
                         id = doc.id,
                         title = doc.getString("title").orEmpty(),
@@ -550,7 +545,8 @@ class MainActivity : AppCompatActivity() {
                         workerRatePerHour = doc.getDouble("workerRatePerHour") ?: 0.0,
                         fixedCash = doc.getDouble("fixedCash") ?: 0.0,
                         cardNumber = doc.getString("cardNumber").orEmpty(),
-                        acceptedBy = doc.getString("acceptedBy"),
+                        acceptedUsers = acceptedList,
+                        acceptLogs = logsList,
                         createdAt = doc.getLong("createdAt") ?: 0L,
                         startedAt = doc.getLong("startedAt"),
                         finishedAt = doc.getLong("finishedAt"),
@@ -561,9 +557,62 @@ class MainActivity : AppCompatActivity() {
             }
     }
 
+    private fun joinOrder(order: OrderItem) {
+        val currentEmail = auth.currentUser?.email.orEmpty()
+        if (currentEmail.isBlank()) {
+            toast("Нет активного аккаунта")
+            return
+        }
+
+        val docRef = db.collection("orders").document(order.id)
+        db.runTransaction { tx ->
+            val snap = tx.get(docRef)
+            val currentStatus = snap.getString("status") ?: "NEW"
+            val limit = (snap.getLong("workersCount") ?: order.workersCount.toLong()).toInt().coerceAtLeast(1)
+
+            @Suppress("UNCHECKED_CAST")
+            val existingUsers = (snap.get("acceptedUsers") as? List<*>)
+                ?.mapNotNull { it?.toString() }
+                ?.toMutableList() ?: mutableListOf()
+
+            @Suppress("UNCHECKED_CAST")
+            val existingLogs = (snap.get("acceptLogs") as? List<*>)
+                ?.mapNotNull { it?.toString() }
+                ?.toMutableList() ?: mutableListOf()
+
+            if (currentStatus == "DONE") {
+                throw IllegalStateException("Заказ уже выполнен")
+            }
+            if (existingUsers.contains(currentEmail)) {
+                throw IllegalStateException("Ты уже в списке по этому заказу")
+            }
+            if (existingUsers.size >= limit) {
+                throw IllegalStateException("Набор закрыт ($limit/$limit)")
+            }
+
+            existingUsers.add(currentEmail)
+            val stamp = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
+            existingLogs.add("$currentEmail [$stamp]")
+
+            val newStatus = if (existingUsers.size >= limit) "IN_PROGRESS" else currentStatus
+            tx.update(
+                docRef,
+                mapOf(
+                    "acceptedUsers" to existingUsers,
+                    "acceptLogs" to existingLogs,
+                    "status" to newStatus
+                )
+            )
+            null
+        }.addOnSuccessListener {
+            toast("Ты принят в заказ")
+        }.addOnFailureListener { e ->
+            toast(e.message ?: "Не удалось принять заказ")
+        }
+    }
+
     /**
      * Минимум 2.0 часа; выше — округление вверх с шагом 0.5 часа (30 минут).
-     * Например: 0:30 -> 2.0, 2:05 -> 2.5, 2:45 -> 3.0, 3:20 -> 3.5.
      */
     private fun calcBillableHours(elapsedMillis: Long): Double {
         if (elapsedMillis <= 0L) return 2.0
@@ -611,7 +660,7 @@ class MainActivity : AppCompatActivity() {
 
         val currentEmail = auth.currentUser?.email.orEmpty()
         val list = when (filterMode) {
-            "MY_ACTIVE" -> allOrders.filter { it.status == "IN_PROGRESS" && it.acceptedBy == currentEmail }
+            "MY_ACTIVE" -> allOrders.filter { it.status == "IN_PROGRESS" && it.acceptedUsers.contains(currentEmail) }
             else -> allOrders
         }
 
@@ -661,7 +710,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         val statusText = TextView(this).apply {
-            text = "$statusLabel  (${if (order.orderType == "HOURLY") "Почасовка" else "Ставка"}, чел: ${order.workersCount})"
+            text = "$statusLabel  (${if (order.orderType == "HOURLY") "Почасовка" else "Ставка"}, мест: ${order.acceptedUsers.size}/${order.workersCount})"
             textSize = 13f
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(statusColor)
@@ -685,9 +734,10 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, dp(6), 0, dp(4))
         }
 
+        val logSource = if (order.acceptLogs.isNotEmpty()) order.acceptLogs else order.acceptedUsers
         val acceptedView = TextView(this).apply {
-            visibility = if (order.acceptedBy.isNullOrBlank()) View.GONE else View.VISIBLE
-            text = "Принял: ${order.acceptedBy.orEmpty()}"
+            visibility = if (logSource.isEmpty()) View.GONE else View.VISIBLE
+            text = "Приняли (${order.acceptedUsers.size}/${order.workersCount}): ${logSource.joinToString(", ")}"
             textSize = 12f
             setTextColor(Color.parseColor("#F59E0B"))
             setPadding(0, 0, 0, dp(6))
@@ -748,7 +798,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // Строго: расчёт сверху, карта ниже расчёта
+        // Расчёт сверху, карта ниже расчёта
         calcBox.addView(calcText)
         calcBox.addView(cardInfoView)
 
@@ -763,6 +813,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun buildActionButtons(order: OrderItem, nowMillis: Long): View {
         val currentEmail = auth.currentUser?.email.orEmpty()
+        val isJoined = order.acceptedUsers.contains(currentEmail)
+        val hasFreeSlots = order.acceptedUsers.size < order.workersCount
+
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
         }
@@ -771,84 +824,94 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
         }
 
-        when (order.status) {
-            "NEW" -> {
+        if (order.status != "DONE") {
+            if (!isJoined && hasFreeSlots) {
                 val acceptBtn = Button(this).apply {
-                    text = "ПРИНЯТЬ"
+                    text = "ПРИНЯТЬ (${order.acceptedUsers.size}/${order.workersCount})"
                     setTextColor(Color.WHITE)
                     setTypeface(typeface, Typeface.BOLD)
                     background = buttonDrawable("#2563EB")
-                    layoutParams = LinearLayout.LayoutParams(0, dp(42), 1f)
-                    setOnClickListener {
-                        db.collection("orders").document(order.id)
-                            .update(
-                                mapOf(
-                                    "status" to "IN_PROGRESS",
-                                    "acceptedBy" to currentEmail
-                                )
-                            )
-                            .addOnFailureListener { e -> toast("Ошибка: ${e.message}") }
+                    layoutParams = LinearLayout.LayoutParams(0, dp(42), 1f).apply {
+                        marginEnd = dp(6)
                     }
+                    setOnClickListener { joinOrder(order) }
                 }
                 row1.addView(acceptBtn)
+            } else if (!hasFreeSlots && !isJoined) {
+                val closedView = TextView(this).apply {
+                    text = "Набор закрыт (${order.acceptedUsers.size}/${order.workersCount})"
+                    textSize = 12f
+                    setTypeface(typeface, Typeface.BOLD)
+                    setTextColor(Color.parseColor("#9BA3B4"))
+                    gravity = Gravity.CENTER_VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(0, dp(42), 1f).apply {
+                        marginEnd = dp(6)
+                    }
+                }
+                row1.addView(closedView)
             }
 
-            "IN_PROGRESS" -> {
-                if (order.startedAt == null) {
-                    val startBtn = Button(this).apply {
-                        text = "СТАРТ"
-                        setTextColor(Color.WHITE)
-                        setTypeface(typeface, Typeface.BOLD)
-                        background = buttonDrawable("#D97706")
-                        layoutParams = LinearLayout.LayoutParams(0, dp(42), 1f).apply {
-                            marginEnd = dp(6)
-                        }
-                        setOnClickListener {
-                            val updates = mutableMapOf<String, Any>(
-                                "startedAt" to System.currentTimeMillis()
-                            )
-                            if (order.acceptedBy.isNullOrBlank()) {
-                                updates["acceptedBy"] = currentEmail
-                            }
-                            db.collection("orders").document(order.id)
-                                .update(updates)
-                                .addOnFailureListener { e -> toast("Ошибка старта: ${e.message}") }
-                        }
-                    }
-                    row1.addView(startBtn)
-                }
-
-                val finishBtn = Button(this).apply {
-                    text = "ЗАВЕРШИТЬ"
+            if (order.startedAt == null) {
+                val startBtn = Button(this).apply {
+                    text = "СТАРТ"
                     setTextColor(Color.WHITE)
                     setTypeface(typeface, Typeface.BOLD)
-                    background = buttonDrawable("#1D4ED8")
-                    layoutParams = LinearLayout.LayoutParams(0, dp(42), 1f)
+                    background = buttonDrawable("#D97706")
+                    layoutParams = LinearLayout.LayoutParams(0, dp(42), 1f).apply {
+                        marginEnd = dp(6)
+                    }
                     setOnClickListener {
-                        val finishTs = System.currentTimeMillis()
-                        val effectiveStart = order.startedAt ?: finishTs
-                        val elapsed = (finishTs - effectiveStart).coerceAtLeast(0L)
-                        val finalHours = if (order.orderType == "HOURLY") calcBillableHours(elapsed) else 0.0
-
                         val updates = mutableMapOf<String, Any>(
-                            "status" to "DONE",
-                            "finishedAt" to finishTs
+                            "status" to "IN_PROGRESS",
+                            "startedAt" to System.currentTimeMillis()
                         )
-                        if (order.startedAt == null) {
-                            updates["startedAt"] = effectiveStart
+                        val updatedUsers = order.acceptedUsers.toMutableList()
+                        val updatedLogs = order.acceptLogs.toMutableList()
+                        if (currentEmail.isNotBlank() && !updatedUsers.contains(currentEmail) && updatedUsers.size < order.workersCount) {
+                            updatedUsers.add(currentEmail)
+                            val stamp = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
+                            updatedLogs.add("$currentEmail [$stamp]")
+                            updates["acceptedUsers"] = updatedUsers
+                            updates["acceptLogs"] = updatedLogs
                         }
-                        if (order.orderType == "HOURLY") {
-                            updates["lockedHours"] = finalHours
-                        }
-
                         db.collection("orders").document(order.id)
                             .update(updates)
-                            .addOnSuccessListener { toast("Заявка завершена") }
-                            .addOnFailureListener { e -> toast("Ошибка завершения: ${e.message}") }
+                            .addOnFailureListener { e -> toast("Ошибка старта: ${e.message}") }
                     }
                 }
-                row1.addView(finishBtn)
+                row1.addView(startBtn)
             }
+
+            val finishBtn = Button(this).apply {
+                text = "ЗАВЕРШИТЬ"
+                setTextColor(Color.WHITE)
+                setTypeface(typeface, Typeface.BOLD)
+                background = buttonDrawable("#1D4ED8")
+                layoutParams = LinearLayout.LayoutParams(0, dp(42), 1f)
+                setOnClickListener {
+                    val finishTs = System.currentTimeMillis()
+                    val effectiveStart = order.startedAt ?: finishTs
+                    val elapsed = (finishTs - effectiveStart).coerceAtLeast(0L)
+                    val finalHours = if (order.orderType == "HOURLY") calcBillableHours(elapsed) else 0.0
+
+                    val updates = mutableMapOf<String, Any>(
+                        "status" to "DONE",
+                        "finishedAt" to finishTs
+                    )
+                    if (order.startedAt == null) {
+                        updates["startedAt"] = effectiveStart
+                    }
+                    if (order.orderType == "HOURLY") {
+                        updates["lockedHours"] = finalHours
+                    }
+
+                    db.collection("orders").document(order.id)
+                        .update(updates)
+                        .addOnSuccessListener { toast("Заявка выполнена") }
+                        .addOnFailureListener { e -> toast("Ошибка завершения: ${e.message}") }
+                }
+            }
+            row1.addView(finishBtn)
         }
 
         val row2 = LinearLayout(this).apply {
@@ -860,7 +923,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         val calcBtn = Button(this).apply {
-            text = "РАСЧЁТ"
+            text = "РАСЧЁТ / ЛОГИ"
             setTextColor(Color.WHITE)
             setTypeface(typeface, Typeface.BOLD)
             background = buttonDrawable("#0F766E")
@@ -893,12 +956,24 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showCalculationDetails(order: OrderItem, nowMillis: Long) {
+        val logsText = if (order.acceptLogs.isNotEmpty()) {
+            order.acceptLogs.joinToString("\n") { "• $it" }
+        } else if (order.acceptedUsers.isNotEmpty()) {
+            order.acceptedUsers.joinToString("\n") { "• $it" }
+        } else {
+            "• Никто ещё не принял"
+        }
+
+        val cardStr = if (order.cardNumber.isBlank()) "не указана" else order.cardNumber
+
         val message = if (order.orderType == "FIXED") {
-            val cardStr = if (order.cardNumber.isBlank()) "не указана" else order.cardNumber
             """
             Режим: Ставка
-            Людей: ${order.workersCount}
+            Мест: ${order.acceptedUsers.size}/${order.workersCount}
             Касса: ${formatMoney(order.fixedCash)}
+
+            Логи принявших:
+            $logsText
 
             Карта: $cardStr
             """.trimIndent()
@@ -914,24 +989,26 @@ class MainActivity : AppCompatActivity() {
             val clientSum = hours * order.clientRatePerHour * order.workersCount
             val workerSum = hours * order.workerRatePerHour * order.workersCount
             val perPerson = workerSum / order.workersCount
-            val cardStr = if (order.cardNumber.isBlank()) "не указана" else order.cardNumber
 
             """
             Режим: Почасовка
             Факт время: ${if (startTs != null) formatDuration(elapsed) else "00:00:00"}
             К расчёту: ${formatHours(hours)} ч (мин. 2 ч, шаг 0.5 ч)
-            Людей: ${order.workersCount}
+            Мест: ${order.acceptedUsers.size}/${order.workersCount}
 
             С клиента (${formatMoney(order.clientRatePerHour)}/ч): ${formatMoney(clientSum)}
             Забрать грузчикам (${formatMoney(order.workerRatePerHour)}/ч): ${formatMoney(workerSum)}
             На каждого грузчика: ${formatMoney(perPerson)}
+
+            Логи принявших:
+            $logsText
 
             Карта: $cardStr
             """.trimIndent()
         }
 
         AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-            .setTitle("Расчёт заявки")
+            .setTitle("Расчёт и логи заявки")
             .setMessage(message)
             .setPositiveButton("ОК", null)
             .show()
