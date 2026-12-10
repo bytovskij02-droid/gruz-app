@@ -5,6 +5,7 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.text.InputType
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
@@ -21,7 +22,6 @@ import androidx.core.view.GravityCompat
 import androidx.drawerlayout.widget.DrawerLayout
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.OAuthProvider
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Query
@@ -53,7 +53,12 @@ class MainActivity : AppCompatActivity() {
     private lateinit var screenTitleText: TextView
     private lateinit var ordersListContainer: LinearLayout
 
-    // Элементы бокового меню (шторки)
+    // Вход по логину и паролю
+    private lateinit var loginInput: EditText
+    private lateinit var passwordInput: EditText
+    private lateinit var loginBtn: Button
+
+    // Боковое меню (шторка)
     private lateinit var drawerEmailText: TextView
     private lateinit var drawerRoleText: TextView
     private lateinit var drawerStatsCard: LinearLayout
@@ -65,9 +70,11 @@ class MainActivity : AppCompatActivity() {
         val text: String,
         val status: String,
         val createdBy: String,
-        val createdByRole: String,
         val takenBy: String,
-        val createdAt: Timestamp?
+        val createdAt: Timestamp?,
+        val startedAt: Timestamp?,
+        val completedAt: Timestamp?,
+        val calculationNote: String
     )
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -96,10 +103,6 @@ class MainActivity : AppCompatActivity() {
 
     private fun isSuperAdmin(): Boolean {
         return currentUserEmail() == SUPER_ADMIN_EMAIL.lowercase(Locale.ROOT)
-    }
-
-    private fun roleLabel(): String {
-        return if (isSuperAdmin()) "СУПЕРАДМИНИСТРАТОР" else "ИСПОЛНИТЕЛЬ"
     }
 
     private fun buildInterface() {
@@ -132,14 +135,13 @@ class MainActivity : AppCompatActivity() {
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(dp(24), dp(24), dp(24), dp(24))
+            setPadding(dp(20), dp(24), dp(20), dp(24))
             setBackgroundColor(Color.parseColor("#121417"))
 
             val card = LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER_HORIZONTAL
-                setPadding(dp(24), dp(32), dp(24), dp(32))
-                background = roundedBox("#1C2026", "#2E343D", 16)
+                setPadding(dp(22), dp(26), dp(22), dp(26))
+                background = roundedBox("#1C2026", "#2E3540", 16)
             }
 
             val title = TextView(this@MainActivity).apply {
@@ -147,32 +149,69 @@ class MainActivity : AppCompatActivity() {
                 textSize = 26f
                 setTypeface(null, Typeface.BOLD)
                 setTextColor(Color.WHITE)
+                gravity = Gravity.CENTER
             }
 
             val subtitle = TextView(this@MainActivity).apply {
-                text = "Рабочая лента заявок и распределение заказов"
+                text = "Вход в аккаунт"
                 textSize = 14f
                 setTextColor(Color.parseColor("#9AA4B2"))
                 gravity = Gravity.CENTER
-                setPadding(0, dp(8), 0, dp(24))
+                setPadding(0, dp(6), 0, dp(20))
             }
 
-            val signInBtn = Button(this@MainActivity).apply {
-                text = "ВОЙТИ ЧЕРЕЗ GOOGLE"
+            loginInput = EditText(this@MainActivity).apply {
+                hint = "Логин"
+                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+                singleLine = true
+                textSize = 15f
+                setTextColor(Color.WHITE)
+                setHintTextColor(Color.parseColor("#64748B"))
+                background = roundedBox("#121417", "#334155", 10)
+                setPadding(dp(14), dp(12), dp(14), dp(12))
+            }
+
+            passwordInput = EditText(this@MainActivity).apply {
+                hint = "Пароль"
+                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+                singleLine = true
+                textSize = 15f
+                setTextColor(Color.WHITE)
+                setHintTextColor(Color.parseColor("#64748B"))
+                background = roundedBox("#121417", "#334155", 10)
+                setPadding(dp(14), dp(12), dp(14), dp(12))
+            }
+
+            loginBtn = Button(this@MainActivity).apply {
+                text = "ВОЙТИ"
                 textSize = 15f
                 setTypeface(null, Typeface.BOLD)
                 setTextColor(Color.WHITE)
                 background = roundedBox("#16A34A", null, 12)
-                setPadding(dp(24), dp(14), dp(24), dp(14))
+                setPadding(dp(20), dp(13), dp(20), dp(13))
                 setOnClickListener {
-                    startGoogleSignIn()
+                    performEmailPasswordLogin()
                 }
             }
 
             card.addView(title)
             card.addView(subtitle)
             card.addView(
-                signInBtn,
+                loginInput,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(12) }
+            )
+            card.addView(
+                passwordInput,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(18) }
+            )
+            card.addView(
+                loginBtn,
                 LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
@@ -189,12 +228,38 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun performEmailPasswordLogin() {
+        val email = loginInput.text.toString().trim()
+        val password = passwordInput.text.toString()
+
+        if (TextUtils.isEmpty(email) || TextUtils.isEmpty(password)) {
+            showToast("Введи логин и пароль")
+            return
+        }
+
+        loginBtn.isEnabled = false
+        loginBtn.text = "ВХОД..."
+
+        auth.signInWithEmailAndPassword(email, password)
+            .addOnSuccessListener {
+                loginBtn.isEnabled = true
+                loginBtn.text = "ВОЙТИ"
+                passwordInput.text.clear()
+                updateScreenState()
+            }
+            .addOnFailureListener { e ->
+                loginBtn.isEnabled = true
+                loginBtn.text = "ВОЙТИ"
+                showToast("Ошибка входа: ${e.localizedMessage ?: "проверь логин и пароль"}")
+            }
+    }
+
     private fun buildMainDrawerScreen(): DrawerLayout {
         val drawer = DrawerLayout(this).apply {
             setBackgroundColor(Color.parseColor("#121417"))
         }
 
-        // 1. Основной экран: чистая лента заявок
+        // Главный экран: только лента и шапка с тремя полосками
         val mainContent = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.parseColor("#121417"))
@@ -264,7 +329,7 @@ class MainActivity : AppCompatActivity() {
             )
         )
 
-        // 2. Выдвижная шторка меню (слева)
+        // Боковое меню (три полосочки сверху слева)
         val drawerMenuScroll = ScrollView(this).apply {
             setBackgroundColor(Color.parseColor("#181B20"))
             isFillViewport = true
@@ -289,6 +354,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         drawerRoleText = TextView(this).apply {
+            text = "Роль: СУПЕРАДМИН"
             textSize = 12f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.parseColor("#38BDF8"))
@@ -302,13 +368,13 @@ class MainActivity : AppCompatActivity() {
             visibility = View.GONE
         }
         val statsTitle = TextView(this).apply {
-            text = "Сводка по базе"
+            text = "Сводка"
             textSize = 13f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.WHITE)
         }
         drawerStatsText = TextView(this).apply {
-            text = "Всего: 0 • Свободно: 0 • В работе: 0"
+            text = "Всего: 0 • Новых: 0 • В работе: 0"
             textSize = 12f
             setTextColor(Color.parseColor("#9AA4B2"))
             setPadding(0, dp(4), 0, 0)
@@ -335,7 +401,7 @@ class MainActivity : AppCompatActivity() {
             if (isSuperAdmin()) {
                 showCreateOrderDialog()
             } else {
-                showToast("Создавать заявки может только суперадмин")
+                showToast("Доступно только суперадмину")
             }
         }
 
@@ -344,7 +410,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         val logoutBtn = Button(this).apply {
-            text = "ВЫЙТИ ИЗ АККАУНТА"
+            text = "ВЫЙТИ"
             textSize = 13f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.parseColor("#FCA5A5"))
@@ -432,28 +498,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun startGoogleSignIn() {
-        val provider = OAuthProvider.newBuilder("google.com")
-            .addCustomParameter("prompt", "select_account")
-            .build()
-
-        val pending = auth.pendingAuthResult
-        if (pending != null) {
-            pending
-                .addOnSuccessListener { updateScreenState() }
-                .addOnFailureListener { e -> showToast("Ошибка входа: ${e.localizedMessage}") }
-            return
-        }
-
-        auth.startActivityForSignInWithProvider(this, provider)
-            .addOnSuccessListener {
-                updateScreenState()
-            }
-            .addOnFailureListener { e ->
-                showToast("Ошибка входа Google: ${e.localizedMessage}")
-            }
-    }
-
     private fun signOut() {
         ordersListener?.remove()
         auth.signOut()
@@ -472,18 +516,17 @@ class MainActivity : AppCompatActivity() {
         authScreen.visibility = View.GONE
         drawerLayout.visibility = View.VISIBLE
 
-        refreshRoleUI()
+        refreshSuperAdminUI()
         listenOrdersFeed()
     }
 
-    private fun refreshRoleUI() {
-        val email = auth.currentUser?.email ?: "Неизвестно"
-        drawerEmailText.text = "Аккаунт: $email"
-        drawerRoleText.text = "Роль: ${roleLabel()}"
-
-        menuCreateOrderBtn.visibility = if (isSuperAdmin()) View.VISIBLE else View.GONE
-        drawerStatsCard.visibility = if (isSuperAdmin()) View.VISIBLE else View.GONE
-
+    private fun refreshSuperAdminUI() {
+        val email = auth.currentUser?.email ?: ""
+        drawerEmailText.text = email
+        val superAdmin = isSuperAdmin()
+        drawerRoleText.text = if (superAdmin) "СУПЕРАДМИН" else email
+        menuCreateOrderBtn.visibility = if (superAdmin) View.VISIBLE else View.GONE
+        drawerStatsCard.visibility = if (superAdmin) View.VISIBLE else View.GONE
         renderOrders()
     }
 
@@ -503,9 +546,11 @@ class MainActivity : AppCompatActivity() {
                         text = doc.getString("text") ?: "",
                         status = doc.getString("status") ?: STATUS_NEW,
                         createdBy = doc.getString("createdBy") ?: "",
-                        createdByRole = doc.getString("createdByRole") ?: "",
                         takenBy = doc.getString("takenBy") ?: "",
-                        createdAt = doc.getTimestamp("createdAt")
+                        createdAt = doc.getTimestamp("createdAt"),
+                        startedAt = doc.getTimestamp("startedAt"),
+                        completedAt = doc.getTimestamp("completedAt"),
+                        calculationNote = doc.getString("calculationNote") ?: ""
                     )
                 } ?: emptyList()
 
@@ -519,7 +564,7 @@ class MainActivity : AppCompatActivity() {
         val total = cachedOrders.size
         val freeCount = cachedOrders.count { it.status == STATUS_NEW }
         val inProgressCount = cachedOrders.count { it.status == STATUS_IN_PROGRESS }
-        drawerStatsText.text = "Всего: $total • Свободно: $freeCount • В работе: $inProgressCount"
+        drawerStatsText.text = "Всего: $total • Новых: $freeCount • В работе: $inProgressCount"
     }
 
     private fun renderOrders() {
@@ -535,7 +580,7 @@ class MainActivity : AppCompatActivity() {
         if (visibleList.isEmpty()) {
             val emptyCard = TextView(this).apply {
                 text = if (currentFilter == "MINE") {
-                    "У тебя пока нет взятых заявок"
+                    "Взятых заявок нет"
                 } else {
                     "Заявок пока нет"
                 }
@@ -572,6 +617,8 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        val fmt = SimpleDateFormat("dd.MM HH:mm", Locale.getDefault())
+
         val headerRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -590,10 +637,7 @@ class MainActivity : AppCompatActivity() {
             setTextColor(Color.parseColor(statusColor))
         }
 
-        val timeStr = order.createdAt?.toDate()?.let {
-            SimpleDateFormat("dd.MM HH:mm", Locale.getDefault()).format(it)
-        } ?: ""
-
+        val timeStr = order.createdAt?.toDate()?.let { fmt.format(it) } ?: ""
         val timeView = TextView(this).apply {
             text = timeStr
             textSize = 12f
@@ -615,20 +659,8 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, dp(8), 0, dp(8))
         }
 
-        val creatorLabel = if (order.createdByRole.isNotEmpty()) {
-            "Создал: ${order.createdBy} [${order.createdByRole}]"
-        } else {
-            "Создал: ${order.createdBy}"
-        }
-        val creatorView = TextView(this).apply {
-            text = creatorLabel
-            textSize = 12f
-            setTextColor(Color.parseColor("#94A3B8"))
-        }
-
         card.addView(headerRow)
         card.addView(bodyText)
-        card.addView(creatorView)
 
         if (order.takenBy.isNotEmpty()) {
             val executorView = TextView(this).apply {
@@ -636,89 +668,191 @@ class MainActivity : AppCompatActivity() {
                 textSize = 13f
                 setTypeface(null, Typeface.BOLD)
                 setTextColor(Color.parseColor("#FBBF24"))
-                setPadding(0, dp(4), 0, 0)
+                setPadding(0, dp(2), 0, 0)
             }
             card.addView(executorView)
         }
 
-        val actionsRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(0, dp(12), 0, 0)
+        if (order.startedAt != null) {
+            val startView = TextView(this).apply {
+                text = "Старт: ${fmt.format(order.startedAt.toDate())}"
+                textSize = 12f
+                setTextColor(Color.parseColor("#38BDF8"))
+                setPadding(0, dp(2), 0, 0)
+            }
+            card.addView(startView)
         }
 
+        if (order.calculationNote.isNotEmpty()) {
+            val calcView = TextView(this).apply {
+                text = "Расчёт: ${order.calculationNote}"
+                textSize = 13f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(Color.parseColor("#4ADE80"))
+                setPadding(0, dp(4), 0, 0)
+            }
+            card.addView(calcView)
+        }
+
+        val isMine = order.takenBy.equals(currentUserEmail(), ignoreCase = true)
+        val superAdmin = isSuperAdmin()
+
+        // Новый заказ: внизу зелёная кнопка ПРИНЯТЬ
         if (order.status == STATUS_NEW) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(0, dp(12), 0, 0)
+            }
+
             val acceptBtn = Button(this).apply {
                 text = "ПРИНЯТЬ"
-                textSize = 13f
+                textSize = 14f
                 setTypeface(null, Typeface.BOLD)
                 setTextColor(Color.WHITE)
                 background = roundedBox("#16A34A", null, 10)
-                setPadding(dp(16), dp(10), dp(16), dp(10))
+                setPadding(dp(16), dp(11), dp(16), dp(11))
                 setOnClickListener {
                     acceptOrderFirstWins(order.id)
                 }
             }
-            actionsRow.addView(
+            row.addView(
                 acceptBtn,
-                LinearLayout.LayoutParams(
-                    0,
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                    1f
-                )
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             )
-        }
 
-        val isMine = order.takenBy.equals(currentUserEmail(), ignoreCase = true)
-        if (order.status == STATUS_IN_PROGRESS && (isMine || isSuperAdmin())) {
+            if (superAdmin) {
+                row.addView(
+                    buildDeleteButton(order),
+                    LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply { leftMargin = dp(8) }
+                )
+            }
+
+            card.addView(row)
+        } else if (order.status == STATUS_IN_PROGRESS && (isMine || superAdmin)) {
+            // Заказ в работе: СТАРТ, ЗАВЕРШИТЬ, РАСЧЁТ
+            val row1 = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(0, dp(12), 0, 0)
+            }
+
+            if (order.startedAt == null) {
+                val startBtn = Button(this).apply {
+                    text = "СТАРТ"
+                    textSize = 13f
+                    setTypeface(null, Typeface.BOLD)
+                    setTextColor(Color.WHITE)
+                    background = roundedBox("#D97706", null, 10)
+                    setPadding(dp(12), dp(10), dp(12), dp(10))
+                    setOnClickListener {
+                        startOrderTimer(order.id)
+                    }
+                }
+                row1.addView(
+                    startBtn,
+                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                )
+            }
+
             val doneBtn = Button(this).apply {
                 text = "ЗАВЕРШИТЬ"
                 textSize = 13f
                 setTypeface(null, Typeface.BOLD)
                 setTextColor(Color.WHITE)
                 background = roundedBox("#2563EB", null, 10)
-                setPadding(dp(16), dp(10), dp(16), dp(10))
+                setPadding(dp(12), dp(10), dp(12), dp(10))
                 setOnClickListener {
                     completeOrder(order.id)
                 }
             }
-            actionsRow.addView(
+            row1.addView(
                 doneBtn,
-                LinearLayout.LayoutParams(
-                    0,
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                    1f
-                )
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (row1.childCount > 0) leftMargin = dp(8)
+                }
             )
-        }
 
-        if (isSuperAdmin()) {
-            val deleteBtn = Button(this).apply {
-                text = "УДАЛИТЬ"
-                textSize = 12f
+            val row2 = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(0, dp(8), 0, 0)
+            }
+
+            val calcBtn = Button(this).apply {
+                text = "РАСЧЁТ"
+                textSize = 13f
                 setTypeface(null, Typeface.BOLD)
-                setTextColor(Color.parseColor("#FCA5A5"))
-                background = roundedBox("#2B1D21", "#5C2B33", 10)
-                setPadding(dp(14), dp(10), dp(14), dp(10))
+                setTextColor(Color.WHITE)
+                background = roundedBox("#0D9488", null, 10)
+                setPadding(dp(12), dp(10), dp(12), dp(10))
                 setOnClickListener {
-                    confirmDeleteOrder(order)
+                    showCalculationDialog(order)
                 }
             }
-            val params = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply {
-                if (actionsRow.childCount > 0) {
-                    leftMargin = dp(8)
-                }
-            }
-            actionsRow.addView(deleteBtn, params)
-        }
+            row2.addView(
+                calcBtn,
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            )
 
-        if (actionsRow.childCount > 0) {
-            card.addView(actionsRow)
+            if (superAdmin) {
+                row2.addView(
+                    buildDeleteButton(order),
+                    LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply { leftMargin = dp(8) }
+                )
+            }
+
+            card.addView(row1)
+            card.addView(row2)
+        } else if (superAdmin) {
+            val adminRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(0, dp(12), 0, 0)
+            }
+
+            val calcBtn = Button(this).apply {
+                text = "РАСЧЁТ"
+                textSize = 13f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(Color.WHITE)
+                background = roundedBox("#0D9488", null, 10)
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                setOnClickListener {
+                    showCalculationDialog(order)
+                }
+            }
+            adminRow.addView(
+                calcBtn,
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            )
+            adminRow.addView(
+                buildDeleteButton(order),
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { leftMargin = dp(8) }
+            )
+            card.addView(adminRow)
         }
 
         return card
+    }
+
+    private fun buildDeleteButton(order: OrderItem): Button {
+        return Button(this).apply {
+            text = "УДАЛИТЬ"
+            textSize = 12f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#FCA5A5"))
+            background = roundedBox("#2B1D21", "#5C2B33", 10)
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            setOnClickListener {
+                confirmDeleteOrder(order)
+            }
+        }
     }
 
     private fun showCreateOrderDialog() {
@@ -728,7 +862,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         val input = EditText(this).apply {
-            hint = "Откуда -> куда, вес/объём, этаж, детали..."
+            hint = "Маршрут, вес/объём, этаж, детали..."
             minLines = 3
             maxLines = 6
             gravity = Gravity.TOP or Gravity.START
@@ -756,7 +890,7 @@ class MainActivity : AppCompatActivity() {
                     return@setOnClickListener
                 }
                 if (!isSuperAdmin()) {
-                    showToast("Создавать заявки может только суперадмин")
+                    showToast("Доступно только суперадмину")
                     dialog.dismiss()
                     return@setOnClickListener
                 }
@@ -768,21 +902,52 @@ class MainActivity : AppCompatActivity() {
         dialog.show()
     }
 
+    private fun showCalculationDialog(order: OrderItem) {
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(16), dp(20), dp(8))
+        }
+
+        val input = EditText(this).apply {
+            hint = "Часы, ставка, сумма..."
+            setText(order.calculationNote)
+            minLines = 2
+            maxLines = 4
+            gravity = Gravity.TOP or Gravity.START
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.parseColor("#64748B"))
+            background = roundedBox("#1C2026", "#334155", 10)
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+        }
+        container.addView(input)
+
+        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle("Расчёт")
+            .setView(container)
+            .setPositiveButton("СОХРАНИТЬ") { _, _ ->
+                saveCalculation(order.id, input.text.toString().trim())
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
+    }
+
     private fun createOrderInFirestore(orderText: String) {
         val email = auth.currentUser?.email ?: return
         val data = hashMapOf(
             "text" to orderText,
             "status" to STATUS_NEW,
             "createdBy" to email,
-            "createdByRole" to roleLabel(),
             "takenBy" to "",
-            "createdAt" to Timestamp.now()
+            "createdAt" to Timestamp.now(),
+            "startedAt" to null,
+            "completedAt" to null,
+            "calculationNote" to ""
         )
 
         db.collection("orders")
             .add(data)
             .addOnSuccessListener {
-                showToast("Заявка добавлена в ленту")
+                showToast("Заявка добавлена")
             }
             .addOnFailureListener { e ->
                 showToast("Ошибка создания: ${e.localizedMessage}")
@@ -812,14 +977,25 @@ class MainActivity : AppCompatActivity() {
             )
             null
         }.addOnSuccessListener {
-            showToast("Заявка закреплена за тобой")
+            showToast("Заявка в работе")
         }.addOnFailureListener { e ->
             if (e.message?.contains("ALREADY_TAKEN") == true) {
-                showToast("Не успел — заявку уже забрал другой")
+                showToast("Заявку уже забрали")
             } else {
                 showToast("Ошибка принятия: ${e.localizedMessage}")
             }
         }
+    }
+
+    private fun startOrderTimer(orderId: String) {
+        db.collection("orders").document(orderId)
+            .update("startedAt", Timestamp.now())
+            .addOnSuccessListener {
+                showToast("Старт зафиксирован")
+            }
+            .addOnFailureListener { e ->
+                showToast("Ошибка старта: ${e.localizedMessage}")
+            }
     }
 
     private fun completeOrder(orderId: String) {
@@ -831,10 +1007,21 @@ class MainActivity : AppCompatActivity() {
                 )
             )
             .addOnSuccessListener {
-                showToast("Заявка закрыта")
+                showToast("Заявка завершена")
             }
             .addOnFailureListener { e ->
                 showToast("Ошибка завершения: ${e.localizedMessage}")
+            }
+    }
+
+    private fun saveCalculation(orderId: String, calcText: String) {
+        db.collection("orders").document(orderId)
+            .update("calculationNote", calcText)
+            .addOnSuccessListener {
+                showToast("Расчёт сохранён")
+            }
+            .addOnFailureListener { e ->
+                showToast("Ошибка расчёта: ${e.localizedMessage}")
             }
     }
 
