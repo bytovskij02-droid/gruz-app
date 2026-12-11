@@ -46,6 +46,7 @@ import com.google.firebase.firestore.ktx.firestore
 import com.google.firebase.ktx.Firebase
 import java.io.ByteArrayOutputStream
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
@@ -65,7 +66,8 @@ data class WorkerContact(
     val telegram: String = "",
     val phone: String = "",
     val metro: String = "",
-    val rating: Double = 4.0
+    val rating: Double = 4.0,
+    val isActive: Boolean = true
 )
 
 data class MovingOrder(
@@ -77,12 +79,13 @@ data class MovingOrder(
     val clientRatePerHour: Double = 0.0,
     val workerRatePerHour: Double = 0.0,
     val fixedCash: Double = 0.0,
-    val workerFixedShare: Double = 0.0, // НОВОЕ ПОЛЕ: ЗП грузчика при фиксе
+    val workerFixedShare: Double = 0.0,
     val cardNumber: String = "",
     val adminEmail: String = "",
     val acceptedUsers: List<String> = emptyList(),
     val acceptLogs: List<String> = emptyList(),
     val createdAt: Long = 0L,
+    val plannedStartTime: String = "",
     val startedAt: Long? = null,
     val finishedAt: Long? = null,
     val lockedHours: Double? = null
@@ -210,8 +213,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // ---------------- ФОТО И РЕЙТИНГ ----------------
-
     private fun currentAvatarKey(): String {
         val email = auth.currentUser?.email.orEmpty().trim().lowercase(Locale.getDefault())
         return "avatar_${makeSafeDocId(email.ifBlank { "default" })}"
@@ -252,6 +253,14 @@ class MainActivity : AppCompatActivity() {
         return String.format(Locale.getDefault(), "%.1f", value)
     }
 
+    private fun getRatingColor(rating: Double): String {
+        return when {
+            rating >= 4.5 -> "#10B981"
+            rating >= 4.0 -> "#FBBF24"
+            else -> "#EF4444"
+        }
+    }
+
     private fun changeRating(login: String, delta: Double) {
         val ref = db.collection("workers")
             .document(makeSafeDocId(login.trim().lowercase(Locale.getDefault())))
@@ -272,8 +281,6 @@ class MainActivity : AppCompatActivity() {
             showToast("Telegram: $supportTelegramUrl")
         }
     }
-
-    // ---------------- УВЕДОМЛЕНИЯ ----------------
 
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -355,8 +362,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // ---------------- ОСНОВА И СЛУШАТЕЛИ ----------------
-
     private fun removeAllListeners() {
         ordersSub?.remove()
         workersSub?.remove()
@@ -371,7 +376,10 @@ class MainActivity : AppCompatActivity() {
     private fun setupRootContainer() {
         rootLayout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#0D0F13"))
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.parseColor("#141A24"), Color.parseColor("#090B0F"))
+            )
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.MATCH_PARENT
@@ -448,8 +456,6 @@ class MainActivity : AppCompatActivity() {
             }
     }
 
-    // ---------------- ВХОД ----------------
-
     private fun showAuthScreen() {
         val wrap = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -464,7 +470,7 @@ class MainActivity : AppCompatActivity() {
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(24), dp(20), dp(24))
-            background = makeCardBg("#14171D", "#252B38")
+            background = makeCardBg("#1C2026", "#2E3540")
         }
 
         val heading = tv("gruz-app", 24f, "#FFFFFF", true).apply { gravity = Gravity.CENTER }
@@ -510,8 +516,6 @@ class MainActivity : AppCompatActivity() {
         rootLayout.addView(wrap)
     }
 
-    // ---------------- ГЛАВНЫЙ ЭКРАН И ЛЕВОЕ МЕНЮ ----------------
-
     private fun showMainScreen(userEmail: String) {
         val drawer = DrawerLayout(this).apply {
             setScrimColor(Color.parseColor("#99000000"))
@@ -524,7 +528,6 @@ class MainActivity : AppCompatActivity() {
 
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#0D0F13"))
             layoutParams = DrawerLayout.LayoutParams(
                 DrawerLayout.LayoutParams.MATCH_PARENT,
                 DrawerLayout.LayoutParams.MATCH_PARENT
@@ -535,14 +538,13 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(16), dp(12), dp(16), dp(12))
-            setBackgroundColor(Color.parseColor("#0D0F13"))
         }
 
         val menuBtn = Button(this).apply {
             text = "≡"
             textSize = 24f
             setTextColor(Color.WHITE)
-            background = null // Убрал фон кнопки для минимализма
+            background = null
             layoutParams = LinearLayout.LayoutParams(dp(44), dp(40))
             setOnClickListener {
                 if (drawer.childCount > 1) drawer.removeViewAt(1)
@@ -604,18 +606,17 @@ class MainActivity : AppCompatActivity() {
 
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(24), dp(48), dp(24), dp(24))
+            setPadding(dp(20), dp(40), dp(20), dp(20))
         }
 
-        // --- ПРОФИЛЬ (по центру) ---
         val profileBox = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(0, 0, 0, dp(24))
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(20))
         }
 
         val avatar = ImageView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(80), dp(80))
+            layoutParams = LinearLayout.LayoutParams(dp(60), dp(60))
             scaleType = ImageView.ScaleType.CENTER_CROP
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
@@ -628,24 +629,29 @@ class MainActivity : AppCompatActivity() {
         }
         menuAvatarView = avatar
 
-        profileBox.addView(avatar)
-        profileBox.addView(tv(userEmail.substringBefore("@"), 20f, "#FFFFFF", true).apply {
-            setPadding(0, dp(12), 0, dp(4))
-        })
-        profileBox.addView(tv(roleLabel, 13f, "#8E939C"))
-        profileBox.addView(tv("★ ${getUserRating(userEmail)}", 14f, "#FFFFFF", true).apply {
-            setPadding(0, dp(4), 0, dp(8))
+        val info = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), 0, 0, 0)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        info.addView(tv(userEmail.substringBefore("@"), 18f, "#FFFFFF", true))
+        info.addView(tv(roleLabel, 13f, "#8E939C"))
+        
+        val ratingStr = getUserRating(userEmail)
+        val ratingVal = ratingStr.toDoubleOrNull() ?: 4.0
+        info.addView(tv("★ $ratingStr", 14f, getRatingColor(ratingVal), true).apply {
+            setPadding(0, dp(4), 0, 0)
         })
 
+        profileBox.addView(avatar)
+        profileBox.addView(info)
         box.addView(profileBox)
 
-        // Разделитель
         box.addView(View(this).apply {
             setBackgroundColor(Color.parseColor("#1C2026"))
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)).apply { bottomMargin = dp(16) }
         })
 
-        // --- ФУНКЦИЯ ПУНКТА МЕНЮ ---
         fun menuItem(iconResId: Int, label: String, textColor: String = "#E2E8F0", action: () -> Unit) {
             val item = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -679,13 +685,14 @@ class MainActivity : AppCompatActivity() {
             renderOrdersList()
         }
 
-        // --- ПУНКТЫ МЕНЮ ---
         menuItem(android.R.drawable.ic_menu_sort_by_size, "Все заявки") { goTab("ALL", "Все заявки") }
-        menuItem(android.R.drawable.ic_menu_agenda, "Мои заявки") { goTab("MY_ACTIVE", "Мои заявки") }
+        menuItem(android.R.drawable.ic_menu_agenda, "Мои заявки (В работе)") { goTab("MY_ACTIVE", "Мои заявки (В работе)") }
+        
+        menuItem(android.R.drawable.ic_menu_recent_history, "История (Заработок)") { goTab("HISTORY", "История заработка") }
 
         if (isCurrentUserAdmin) {
             box.addView(tv("ДЛЯ АДМИНОВ", 11f, "#5C6370", true).apply {
-                setPadding(dp(8), dp(24), 0, dp(8))
+                setPadding(dp(8), dp(20), 0, dp(8))
             })
             menuItem(android.R.drawable.ic_input_add, "+ Создать заявку", "#FFFFFF") { openCreateOrderModal() }
             menuItem(android.R.drawable.ic_menu_manage, "Мои заказы (админ)") { goTab("MY_ADMIN", "Мои заказы (админ)") }
@@ -697,7 +704,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         box.addView(View(this).apply {
-            layoutParams = LinearLayout.LayoutParams(1, dp(24))
+            layoutParams = LinearLayout.LayoutParams(1, dp(20))
         })
 
         menuItem(android.R.drawable.ic_menu_help, "Помощь (@yuzikn)") { openSupportTelegram() }
@@ -709,8 +716,6 @@ class MainActivity : AppCompatActivity() {
         scroll.addView(box)
         return scroll
     }
-
-    // ---------------- ПУЛ ЛОГИНОВ И ПОЛЬЗОВАТЕЛИ ----------------
 
     private fun listenPoolAccounts() {
         if (!isSuperAdmin) return
@@ -753,7 +758,8 @@ class MainActivity : AppCompatActivity() {
                                 telegram = if (canSee) doc.getString("telegram").orEmpty().trim() else "",
                                 phone = if (canSee) doc.getString("phone").orEmpty().trim() else "",
                                 metro = if (canSee) doc.getString("metro").orEmpty().trim() else "",
-                                rating = doc.getDouble("rating") ?: 4.0
+                                rating = doc.getDouble("rating") ?: 4.0,
+                                isActive = doc.getBoolean("isActive") ?: true
                             )
                         }
                     } catch (_: Exception) {
@@ -830,7 +836,8 @@ class MainActivity : AppCompatActivity() {
                     "telegram" to tgVal,
                     "phone" to phoneVal,
                     "metro" to metroVal,
-                    "rating" to 4.0
+                    "rating" to 4.0,
+                    "isActive" to true
                 )
 
                 db.collection("workers").document(workerDocId)
@@ -890,11 +897,12 @@ class MainActivity : AppCompatActivity() {
                     layoutParams = mw(10)
                     setOnClickListener { openWorkerEditModal(w) }
                 }
+                val statusStr = if (w.isActive) "" else " [УВОЛЕН]"
                 val tpaPart = if (w.tpaLabel.isBlank()) "" else " (${w.tpaLabel})"
                 card.addView(
                     tv(
-                        "Логин: ${w.login}$tpaPart  •  ★ ${String.format(Locale.getDefault(), "%.1f", w.rating)}",
-                        14f, "#FFFFFF", true
+                        "Логин: ${w.login}$tpaPart$statusStr  •  ★ ${String.format(Locale.getDefault(), "%.1f", w.rating)}",
+                        14f, if (w.isActive) "#FFFFFF" else "#94A3B8", true
                     )
                 )
                 card.addView(
@@ -960,21 +968,21 @@ class MainActivity : AppCompatActivity() {
                     "telegram" to tgInput.text.toString().trim(),
                     "phone" to phoneInput.text.toString().trim(),
                     "metro" to metroInput.text.toString().trim(),
-                    "rating" to nextRating
+                    "rating" to nextRating,
+                    "isActive" to existing.isActive
                 )
                 db.collection("workers").document(docId)
                     .set(payload)
                     .addOnSuccessListener { showToast("Данные обновлены") }
                     .addOnFailureListener { err -> showToast("Ошибка: ${err.message}") }
             }
-            .setNeutralButton("Освободить логин") { _, _ ->
+            .setNeutralButton(if (existing.isActive) "Уволить (деактивировать)" else "Восстановить") { _, _ ->
                 val docId = makeSafeDocId(existing.login.lowercase(Locale.getDefault()))
-                db.collection("workers").document(docId).delete()
-                val matching = poolAccounts.find { acc -> acc.login.equals(existing.login, ignoreCase = true) }
-                if (matching != null) {
-                    db.collection("account_pool").document(matching.docId).update("isTaken", false)
-                }
-                showToast("Логин освобождён")
+                db.collection("workers").document(docId)
+                    .update("isActive", !existing.isActive)
+                    .addOnSuccessListener { 
+                        showToast(if (existing.isActive) "Сотрудник уволен" else "Сотрудник восстановлен") 
+                    }
             }
             .setNegativeButton("Отмена", null)
             .show()
@@ -987,13 +995,12 @@ class MainActivity : AppCompatActivity() {
     private fun formatWorkerSummary(userLogin: String): String {
         if (!isCurrentUserAdmin) return userLogin
         val c = workersMap[userLogin.trim().lowercase(Locale.getDefault())]
+        val statusStr = if (c?.isActive == false) " [УВОЛЕН]" else ""
         val tpaStr = if (c?.tpaLabel.isNullOrBlank()) userLogin else "${c?.tpaLabel} ($userLogin)"
-        return "$tpaStr\n  Ссылка: ${c?.telegram.orEmpty().ifBlank { "—" }}" +
+        return "$tpaStr$statusStr\n  Ссылка: ${c?.telegram.orEmpty().ifBlank { "—" }}" +
             "\n  Тел: ${c?.phone.orEmpty().ifBlank { "—" }}" +
             "\n  Метро: ${c?.metro.orEmpty().ifBlank { "—" }}"
     }
-
-    // ---------------- СОЗДАНИЕ ЗАЯВКИ ----------------
 
     private fun openCreateOrderModal() {
         if (!isCurrentUserAdmin) {
@@ -1007,9 +1014,8 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(18), dp(16), dp(18), dp(16))
         }
 
-        val numberKind = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
-
         val titleInput = makeInput("Описание заказа (адрес, этажи, вес...)", 0)
+        val timeInput = makeInput("Время начала (например, 13:00)", 10, InputType.TYPE_CLASS_TEXT)
         val modeLabel = tv("Режим оплаты:", 14f, "#B8C0D0").apply { setPadding(0, dp(10), 0, dp(4)) }
         val modeSpinner = Spinner(this).apply {
             adapter = ArrayAdapter(
@@ -1025,8 +1031,8 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             layoutParams = mw(10)
         }
-        val clientRateInput = makeInput("Ставка клиента за час", 0, numberKind)
-        val workerRateInput = makeInput("Ставка грузчика за час", 10, numberKind)
+        val clientRateInput = makeInput("Ставка клиента за час", 0, InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL)
+        val workerRateInput = makeInput("Ставка грузчика за час", 10, InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL)
         hourlyBox.addView(clientRateInput)
         hourlyBox.addView(workerRateInput)
 
@@ -1035,8 +1041,8 @@ class MainActivity : AppCompatActivity() {
             visibility = View.GONE
             layoutParams = mw(10)
         }
-        val fixedCashInput = makeInput("Касса за заказ (Общая сумма с клиента)", 0, numberKind)
-        val workerFixedShareInput = makeInput("Сколько с этого получит грузчик", 10, numberKind) // НОВОЕ ПОЛЕ
+        val fixedCashInput = makeInput("Касса за заказ (Общая сумма)", 0, InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL)
+        val workerFixedShareInput = makeInput("Сколько получит грузчик (ЗП)", 10, InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL)
         fixedBox.addView(fixedCashInput)
         fixedBox.addView(workerFixedShareInput)
 
@@ -1053,6 +1059,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         form.addView(titleInput)
+        form.addView(timeInput)
         form.addView(modeLabel)
         form.addView(modeSpinner)
         form.addView(countInput)
@@ -1076,6 +1083,7 @@ class MainActivity : AppCompatActivity() {
 
                 val docData = hashMapOf<String, Any>(
                     "title" to titleVal,
+                    "plannedStartTime" to timeInput.text.toString().trim(),
                     "orderType" to if (isHourly) "HOURLY" else "FIXED",
                     "status" to "NEW",
                     "workersCount" to workers,
@@ -1087,17 +1095,13 @@ class MainActivity : AppCompatActivity() {
                 )
 
                 if (isHourly) {
-                    docData["clientRatePerHour"] =
-                        clientRateInput.text.toString().trim().replace(',', '.').toDoubleOrNull() ?: 0.0
-                    docData["workerRatePerHour"] =
-                        workerRateInput.text.toString().trim().replace(',', '.').toDoubleOrNull() ?: 0.0
+                    docData["clientRatePerHour"] = clientRateInput.text.toString().trim().replace(',', '.').toDoubleOrNull() ?: 0.0
+                    docData["workerRatePerHour"] = workerRateInput.text.toString().trim().replace(',', '.').toDoubleOrNull() ?: 0.0
                     docData["fixedCash"] = 0.0
                     docData["workerFixedShare"] = 0.0
                 } else {
-                    docData["fixedCash"] =
-                        fixedCashInput.text.toString().trim().replace(',', '.').toDoubleOrNull() ?: 0.0
-                    docData["workerFixedShare"] =
-                        workerFixedShareInput.text.toString().trim().replace(',', '.').toDoubleOrNull() ?: 0.0
+                    docData["fixedCash"] = fixedCashInput.text.toString().trim().replace(',', '.').toDoubleOrNull() ?: 0.0
+                    docData["workerFixedShare"] = workerFixedShareInput.text.toString().trim().replace(',', '.').toDoubleOrNull() ?: 0.0
                     docData["clientRatePerHour"] = 0.0
                     docData["workerRatePerHour"] = 0.0
                 }
@@ -1110,8 +1114,6 @@ class MainActivity : AppCompatActivity() {
             .setNegativeButton("Отмена", null)
             .show()
     }
-
-    // ---------------- FIRESTORE И РАСЧЁТЫ ----------------
 
     private fun listenOrders() {
         ordersSub = db.collection("orders")
@@ -1143,6 +1145,7 @@ class MainActivity : AppCompatActivity() {
                             acceptedUsers = usersList,
                             acceptLogs = logsList,
                             createdAt = doc.getLong("createdAt") ?: 0L,
+                            plannedStartTime = doc.getString("plannedStartTime").orEmpty(),
                             startedAt = doc.getLong("startedAt"),
                             finishedAt = doc.getLong("finishedAt"),
                             lockedHours = doc.getDouble("lockedHours")
@@ -1253,29 +1256,55 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    // ---------------- ОТРИСОВКА ----------------
-
     private fun renderOrdersList() {
         if (!::ordersListLayout.isInitialized) return
         ordersListLayout.removeAllViews()
 
         val me = auth.currentUser?.email.orEmpty()
-        val filtered = when (activeTab) {
+        var filtered = when (activeTab) {
             "MY_ADMIN" -> if (isCurrentUserAdmin) {
                 ordersCache.filter { o -> o.adminEmail.equals(me, ignoreCase = true) }
             } else ordersCache
             "MY_ACTIVE" -> ordersCache.filter { o ->
                 o.status != "DONE" && o.acceptedUsers.any { it.equals(me, ignoreCase = true) }
             }
+            "HISTORY" -> ordersCache.filter { o ->
+                o.status == "DONE" && o.acceptedUsers.any { it.equals(me, ignoreCase = true) }
+            }
             else -> ordersCache
         }
 
-        if (filtered.isEmpty()) {
-            ordersListLayout.addView(tv("Заявок пока нет", 15f, "#9BA3B4").apply {
+        if (activeTab == "HISTORY") {
+            var totalEarned = 0.0
+            for (o in filtered) {
+                if (o.orderType == "HOURLY") {
+                    val hours = o.lockedHours ?: 0.0
+                    totalEarned += hours * o.workerRatePerHour
+                } else {
+                    totalEarned += o.workerFixedShare
+                }
+            }
+            val totalTv = tv("💰 Заработано за всё время: ${formatSum(totalEarned)}", 18f, "#10B981", true).apply {
                 setPadding(dp(16), dp(16), dp(16), dp(16))
-                background = makeCardBg("#14171D", "#252B38")
-            })
-            return
+                background = makeCardBg("#10131A", "#2E394B")
+                gravity = Gravity.CENTER
+            }
+            ordersListLayout.addView(totalTv)
+            
+            if (filtered.isEmpty()) {
+                ordersListLayout.addView(tv("Выполненных заказов пока нет", 15f, "#9BA3B4").apply {
+                    setPadding(dp(16), dp(16), dp(16), dp(16))
+                })
+                return
+            }
+        } else {
+            if (filtered.isEmpty()) {
+                ordersListLayout.addView(tv("Заявок пока нет", 15f, "#9BA3B4").apply {
+                    setPadding(dp(16), dp(16), dp(16), dp(16))
+                    background = makeCardBg("#14171D", "#252B38")
+                })
+                return
+            }
         }
 
         val nowMs = System.currentTimeMillis()
@@ -1298,14 +1327,27 @@ class MainActivity : AppCompatActivity() {
         }
 
         val statusText = when (order.status) {
-            "IN_PROGRESS" -> "• В работе"
-            "DONE" -> "• Выполнена"
-            else -> "• Новая"
+            "IN_PROGRESS" -> "В работе"
+            "DONE" -> "Выполнена"
+            else -> "Новая"
         }
-        val statusColor = when (order.status) {
+        val statusBg = when (order.status) {
             "IN_PROGRESS" -> "#F59E0B"
             "DONE" -> "#10B981"
             else -> "#60A5FA"
+        }
+        
+        val badge = TextView(this).apply {
+            text = statusText
+            textSize = 11f
+            setTypeface(Typeface.DEFAULT_BOLD)
+            setTextColor(Color.WHITE)
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(12).toFloat()
+                setColor(Color.parseColor(statusBg + "33"))
+            }
         }
 
         val modeName = if (order.orderType == "HOURLY") "Почасовка" else "Ставка"
@@ -1313,24 +1355,26 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        topLine.addView(
-            tv(
-                "$statusText  ($modeName, мест: ${order.acceptedUsers.size}/${order.workersCount})",
-                13f, statusColor, true
-            ).apply {
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            }
-        )
+        topLine.addView(badge)
+        topLine.addView(tv("  $modeName, мест: ${order.acceptedUsers.size}/${order.workersCount}", 12f, statusBg, true).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
         topLine.addView(
             tv(if (order.createdAt > 0L) formatDateShort(order.createdAt) else "", 12f, "#8D96A8")
         )
 
         card.addView(topLine)
-        card.addView(tv(order.title, 18f, "#FFFFFF", true).apply { setPadding(0, dp(8), 0, dp(6)) })
+        card.addView(tv(order.title, 18f, "#FFFFFF", true).apply { setPadding(0, dp(10), 0, dp(6)) })
 
         if (order.adminEmail.isNotBlank()) {
             card.addView(tv("Админ: ${order.adminEmail}", 13f, "#94A3B8").apply {
                 setPadding(0, 0, 0, dp(6))
+            })
+        }
+        
+        if (order.plannedStartTime.isNotBlank()) {
+             card.addView(tv("⏰ Начало: ${order.plannedStartTime}", 14f, "#FBBF24", true).apply {
+                setPadding(0, 0, 0, dp(8))
             })
         }
 
@@ -1366,8 +1410,8 @@ class MainActivity : AppCompatActivity() {
                     orientation = LinearLayout.VERTICAL
                     setPadding(0, dp(8), 0, dp(8))
                 }
-                val rate = String.format(Locale.getDefault(), "%.1f", info?.rating ?: 4.0)
-                itemBlock.addView(tv("• $tpaHeader  ★ $rate", 14f, "#FFFFFF", true))
+                val rateVal = info?.rating ?: 4.0
+                itemBlock.addView(tv("• $tpaHeader  ★ ${String.format(Locale.getDefault(), "%.1f", rateVal)}", 14f, getRatingColor(rateVal), true))
                 itemBlock.addView(
                     tv("   Ссылка: ${info?.telegram.orEmpty().ifBlank { "—" }}", 13f, "#CBD5E1")
                 )
@@ -1386,6 +1430,11 @@ class MainActivity : AppCompatActivity() {
                 itemBlock.addView(
                     tv("   Метро: ${info?.metro.orEmpty().ifBlank { "—" }}", 13f, "#FBBF24")
                 )
+                
+                if (info?.isActive == false) {
+                     itemBlock.addView(tv("   [УВОЛЕН]", 12f, "#EF4444", true))
+                }
+
                 itemBlock.addView(Button(this).apply {
                     text = "Опоздал (−0.3)"
                     textSize = 12f
@@ -1499,41 +1548,75 @@ class MainActivity : AppCompatActivity() {
                     background = makeBtnBg(if (startedMs == null) "#D97706" else "#1D4ED8")
                     layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f)
                     setOnClickListener {
-                        val ref = db.collection("orders").document(order.id)
-                        if (startedMs == null) {
-                            ref.update(
-                                mapOf(
-                                    "status" to "IN_PROGRESS",
-                                    "startedAt" to System.currentTimeMillis()
-                                )
-                            ).addOnFailureListener { err -> showToast("Ошибка старта: ${err.message}") }
-                        } else {
-                            darkDialog()
-                                .setTitle("Завершение заказа")
-                                .setMessage("Завершить заказ?")
-                                .setPositiveButton("Да") { _, _ ->
-                                    val endMs = System.currentTimeMillis()
-                                    val elapsed = (endMs - startedMs).coerceAtLeast(0L)
-                                    val finalHrs =
-                                        if (order.orderType == "HOURLY") computeBillableHours(elapsed) else 0.0
-
-                                    val patch = mutableMapOf<String, Any>(
-                                        "status" to "DONE",
-                                        "finishedAt" to endMs
-                                    )
-                                    if (order.orderType == "HOURLY") patch["lockedHours"] = finalHrs
-
-                                    ref.update(patch)
-                                        .addOnSuccessListener {
-                                            order.acceptedUsers.forEach { changeRating(it, 0.1) }
-                                            showResult(order, finalHrs)
-                                        }
-                                        .addOnFailureListener { err ->
-                                            showToast("Ошибка завершения: ${err.message}")
-                                        }
+                        var isLate = false
+                        if (startedMs == null && order.plannedStartTime.isNotBlank()) {
+                            try {
+                                val timeParts = order.plannedStartTime.split(":")
+                                if (timeParts.size == 2) {
+                                    val calendar = Calendar.getInstance()
+                                    calendar.set(Calendar.HOUR_OF_DAY, timeParts[0].toInt())
+                                    calendar.set(Calendar.MINUTE, timeParts[1].toInt())
+                                    calendar.set(Calendar.SECOND, 0)
+                                    val tenMinutes = 10 * 60 * 1000L
+                                    if (System.currentTimeMillis() > calendar.timeInMillis + tenMinutes) {
+                                        isLate = true
+                                    }
                                 }
-                                .setNegativeButton("Нет", null)
+                            } catch (_: Exception) {}
+                        }
+
+                        if (isLate && startedMs == null) {
+                            darkDialog()
+                                .setTitle("Опоздание!")
+                                .setMessage("Вы не нажали СТАРТ вовремя (по графику ${order.plannedStartTime}).\nВаш рейтинг снижен на 0.5.")
+                                .setPositiveButton("Понятно") { _, _ ->
+                                    changeRating(me, -0.5)
+                                    val ref = db.collection("orders").document(order.id)
+                                    ref.update(
+                                        mapOf(
+                                            "status" to "IN_PROGRESS",
+                                            "startedAt" to System.currentTimeMillis()
+                                        )
+                                    ).addOnFailureListener { err -> showToast("Ошибка старта: ${err.message}") }
+                                }
+                                .setCancelable(false)
                                 .show()
+                        } else {
+                            val ref = db.collection("orders").document(order.id)
+                            if (startedMs == null) {
+                                ref.update(
+                                    mapOf(
+                                        "status" to "IN_PROGRESS",
+                                        "startedAt" to System.currentTimeMillis()
+                                    )
+                                ).addOnFailureListener { err -> showToast("Ошибка старта: ${err.message}") }
+                            } else {
+                                darkDialog()
+                                    .setTitle("Завершение заказа")
+                                    .setMessage("Завершить заказ?")
+                                    .setPositiveButton("Да") { _, _ ->
+                                        val endMs = System.currentTimeMillis()
+                                        val elapsed = (endMs - startedMs).coerceAtLeast(0L)
+                                        val finalHrs = if (order.orderType == "HOURLY") computeBillableHours(elapsed) else 0.0
+
+                                        val patch = mutableMapOf<String, Any>(
+                                            "status" to "DONE",
+                                            "finishedAt" to endMs
+                                        )
+                                        if (order.orderType == "HOURLY") patch["lockedHours"] = finalHrs
+
+                                        ref.update(patch)
+                                            .addOnSuccessListener {
+                                                order.acceptedUsers.forEach { changeRating(it, 0.1) }
+                                                showResult(order, finalHrs)
+                                            }
+                                            .addOnFailureListener { err ->
+                                                showToast("Ошибка завершения: ${err.message}")
+                                            }
+                                    }
+                                    .setNegativeButton("Нет", null)
+                                    .show()
+                            }
                         }
                     }
                 })
@@ -1641,8 +1724,6 @@ class MainActivity : AppCompatActivity() {
             .setPositiveButton("ОК", null)
             .show()
     }
-
-    // ---------------- ХЕЛПЕРЫ ----------------
 
     private fun EditText.applyDarkStyle() {
         setTextColor(Color.WHITE)
