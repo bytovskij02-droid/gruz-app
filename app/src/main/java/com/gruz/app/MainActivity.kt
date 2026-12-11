@@ -77,6 +77,7 @@ data class MovingOrder(
     val clientRatePerHour: Double = 0.0,
     val workerRatePerHour: Double = 0.0,
     val fixedCash: Double = 0.0,
+    val workerFixedShare: Double = 0.0, // НОВОЕ ПОЛЕ: ЗП грузчика при фиксе
     val cardNumber: String = "",
     val adminEmail: String = "",
     val acceptedUsers: List<String> = emptyList(),
@@ -170,7 +171,11 @@ class MainActivity : AppCompatActivity() {
         tickHandler.removeCallbacks(tickRunnable)
     }
 
-    // ---------------- ОБЩИЕ ПОМОЩНИКИ ----------------
+    private fun closeDrawerIfOpen() {
+        drawerLayout?.let { d ->
+            if (d.isDrawerOpen(GravityCompat.START)) d.closeDrawer(GravityCompat.START)
+        }
+    }
 
     private fun mw(top: Int = 0): LinearLayout.LayoutParams =
         LinearLayout.LayoutParams(
@@ -202,12 +207,6 @@ class MainActivity : AppCompatActivity() {
             textSize = size
             setTextColor(Color.parseColor(colorHex))
             if (bold) setTypeface(Typeface.DEFAULT_BOLD)
-        }
-    }
-
-    private fun closeDrawerIfOpen() {
-        drawerLayout?.let { d ->
-            if (d.isDrawerOpen(GravityCompat.START)) d.closeDrawer(GravityCompat.START)
         }
     }
 
@@ -335,7 +334,7 @@ class MainActivity : AppCompatActivity() {
                     val modeText = if (o.orderType == "HOURLY") {
                         "${formatSum(o.workerRatePerHour)}/ч"
                     } else {
-                        "ставка ${formatSum(o.fixedCash)}"
+                        "ставка ${formatSum(o.workerFixedShare)}"
                     }
                     fireLocalNotification(
                         "Новая заявка ($modeText)",
@@ -346,7 +345,6 @@ class MainActivity : AppCompatActivity() {
                 val prev = knownLogCount[o.id] ?: 0
                 val curr = o.acceptLogs.size
                 knownLogCount[o.id] = curr
-                // Админу сообщаем, что кто-то принял ЕГО заявку
                 if (curr > prev && o.adminEmail.equals(me, ignoreCase = true)) {
                     val last = o.acceptLogs.lastOrNull().orEmpty()
                     if (!last.startsWith(me, ignoreCase = true)) {
@@ -536,15 +534,15 @@ class MainActivity : AppCompatActivity() {
         val headerBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(14), dp(12), dp(16), dp(12))
-            setBackgroundColor(Color.parseColor("#11141A"))
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+            setBackgroundColor(Color.parseColor("#0D0F13"))
         }
 
         val menuBtn = Button(this).apply {
             text = "≡"
-            textSize = 20f
+            textSize = 24f
             setTextColor(Color.WHITE)
-            background = makeBtnBg("#1D222C")
+            background = null // Убрал фон кнопки для минимализма
             layoutParams = LinearLayout.LayoutParams(dp(44), dp(40))
             setOnClickListener {
                 if (drawer.childCount > 1) drawer.removeViewAt(1)
@@ -553,9 +551,9 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        screenTitleView = tv("Все заявки", 18f, "#FFFFFF", true).apply {
+        screenTitleView = tv("Все заявки", 20f, "#FFFFFF", true).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginStart = dp(12)
+                marginStart = dp(16)
             }
         }
 
@@ -571,7 +569,7 @@ class MainActivity : AppCompatActivity() {
 
         ordersListLayout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(12), dp(12), dp(12), dp(28))
+            setPadding(dp(16), dp(16), dp(16), dp(28))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -596,7 +594,7 @@ class MainActivity : AppCompatActivity() {
 
         val panelWidth = minOf(dp(300), (resources.displayMetrics.widthPixels * 0.84f).toInt())
         val scroll = ScrollView(this).apply {
-            setBackgroundColor(Color.parseColor("#11141B"))
+            setBackgroundColor(Color.parseColor("#0D0F13"))
             layoutParams = DrawerLayout.LayoutParams(
                 panelWidth,
                 DrawerLayout.LayoutParams.MATCH_PARENT,
@@ -606,16 +604,22 @@ class MainActivity : AppCompatActivity() {
 
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(28), dp(18), dp(20))
+            setPadding(dp(24), dp(48), dp(24), dp(24))
         }
 
-        // Профиль: круглое фото слева, данные справа
+        // --- ПРОФИЛЬ (по центру) ---
+        val profileBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(0, 0, 0, dp(24))
+        }
+
         val avatar = ImageView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(72), dp(72))
+            layoutParams = LinearLayout.LayoutParams(dp(80), dp(80))
             scaleType = ImageView.ScaleType.CENTER_CROP
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#252A35"))
+                setColor(Color.parseColor("#1C2026"))
             }
             clipToOutline = true
             val bmp = loadAvatarBitmap()
@@ -624,51 +628,49 @@ class MainActivity : AppCompatActivity() {
         }
         menuAvatarView = avatar
 
-        val info = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), 0, 0, 0)
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        }
-        info.addView(tv(userEmail.substringBefore("@"), 17f, "#FFFFFF", true))
-        info.addView(tv(roleLabel, 12f, "#8E939C"))
-        info.addView(tv("★ ${getUserRating(userEmail)}", 14f, "#FBBF24", true).apply {
-            setPadding(0, dp(4), 0, 0)
+        profileBox.addView(avatar)
+        profileBox.addView(tv(userEmail.substringBefore("@"), 20f, "#FFFFFF", true).apply {
+            setPadding(0, dp(12), 0, dp(4))
         })
-        info.addView(Button(this).apply {
-            text = "Загрузить фото"
-            textSize = 11f
-            setTextColor(Color.WHITE)
-            background = makeBtnBg("#232936")
-            setPadding(dp(10), 0, dp(10), 0)
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, dp(32)
-            ).apply { topMargin = dp(6) }
-            setOnClickListener { pickAvatarLauncher.launch("image/*") }
+        profileBox.addView(tv(roleLabel, 13f, "#8E939C"))
+        profileBox.addView(tv("★ ${getUserRating(userEmail)}", 14f, "#FFFFFF", true).apply {
+            setPadding(0, dp(4), 0, dp(8))
         })
 
-        box.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            addView(avatar)
-            addView(info)
+        box.addView(profileBox)
+
+        // Разделитель
+        box.addView(View(this).apply {
+            setBackgroundColor(Color.parseColor("#1C2026"))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)).apply { bottomMargin = dp(16) }
         })
 
-        fun navBtn(label: String, bgHex: String, top: Int = 8, action: () -> Unit) {
-            box.addView(Button(this).apply {
-                text = label
-                setTextColor(Color.WHITE)
-                textSize = 14f
-                gravity = Gravity.START or Gravity.CENTER_VERTICAL
-                setPadding(dp(14), 0, dp(14), 0)
-                background = makeBtnBg(bgHex)
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, dp(44)
-                ).apply { topMargin = dp(top) }
+        // --- ФУНКЦИЯ ПУНКТА МЕНЮ ---
+        fun menuItem(iconResId: Int, label: String, textColor: String = "#E2E8F0", action: () -> Unit) {
+            val item = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(8), dp(16), dp(8), dp(16))
+                isClickable = true
                 setOnClickListener {
                     closeDrawerIfOpen()
                     action()
                 }
-            })
+            }
+
+            val img = ImageView(this).apply {
+                setImageResource(iconResId)
+                setColorFilter(Color.parseColor(textColor))
+                layoutParams = LinearLayout.LayoutParams(dp(22), dp(22))
+            }
+
+            val textView = tv(label, 16f, textColor).apply {
+                setPadding(dp(16), 0, 0, 0)
+            }
+
+            item.addView(img)
+            item.addView(textView)
+            box.addView(item)
         }
 
         fun goTab(tab: String, title: String) {
@@ -677,24 +679,29 @@ class MainActivity : AppCompatActivity() {
             renderOrdersList()
         }
 
-        navBtn("Все заявки", "#1A1F29", 22) { goTab("ALL", "Все заявки") }
-        navBtn("Мои заявки", "#1A1F29") { goTab("MY_ACTIVE", "Мои заявки") }
+        // --- ПУНКТЫ МЕНЮ ---
+        menuItem(android.R.drawable.ic_menu_sort_by_size, "Все заявки") { goTab("ALL", "Все заявки") }
+        menuItem(android.R.drawable.ic_menu_agenda, "Мои заявки") { goTab("MY_ACTIVE", "Мои заявки") }
 
         if (isCurrentUserAdmin) {
-            box.addView(tv("ДЛЯ АДМИНОВ", 11f, "#93C5FD", true).apply {
-                setPadding(dp(4), dp(18), 0, dp(2))
+            box.addView(tv("ДЛЯ АДМИНОВ", 11f, "#5C6370", true).apply {
+                setPadding(dp(8), dp(24), 0, dp(8))
             })
-            navBtn("+ Создать заявку", "#2563EB", 6) { openCreateOrderModal() }
-            navBtn("Мои заказы (админ)", "#1E3A8A") { goTab("MY_ADMIN", "Мои заказы (админ)") }
+            menuItem(android.R.drawable.ic_input_add, "+ Создать заявку", "#FFFFFF") { openCreateOrderModal() }
+            menuItem(android.R.drawable.ic_menu_manage, "Мои заказы (админ)") { goTab("MY_ADMIN", "Мои заказы (админ)") }
         }
 
         if (isSuperAdmin) {
-            navBtn("Добавить пользователя", "#0F766E") { openAssignFreeAccountModal() }
-            navBtn("Пользователи (ТПА / Метро)", "#1A1F29") { openWorkersModal() }
+            menuItem(android.R.drawable.ic_menu_add, "Добавить пользователя") { openAssignFreeAccountModal() }
+            menuItem(android.R.drawable.ic_menu_myplaces, "Пользователи (ТПА / Метро)") { openWorkersModal() }
         }
 
-        navBtn("Помощь (@yuzikn)", "#1D2432", 20) { openSupportTelegram() }
-        navBtn("Выйти", "#7F1D1D", 10) {
+        box.addView(View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(1, dp(24))
+        })
+
+        menuItem(android.R.drawable.ic_menu_help, "Помощь (@yuzikn)") { openSupportTelegram() }
+        menuItem(android.R.drawable.ic_lock_power_off, "Выйти", "#E53935") {
             auth.signOut()
             rebuildUi()
         }
@@ -778,7 +785,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(18), dp(14), dp(18), dp(14))
         }
 
-        val selectLabel = tv("Выбери свободный логин из базы:", 14f, "#93C5FD", true).apply {
+        val selectLabel = tv("Выбери свободный логин из базы:", 14f, "#FFFFFF", true).apply {
             setPadding(0, 0, 0, dp(6))
         }
 
@@ -1023,14 +1030,23 @@ class MainActivity : AppCompatActivity() {
         hourlyBox.addView(clientRateInput)
         hourlyBox.addView(workerRateInput)
 
-        val fixedCashInput = makeInput("Касса за заказ", 10, numberKind).apply { visibility = View.GONE }
+        val fixedBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            layoutParams = mw(10)
+        }
+        val fixedCashInput = makeInput("Касса за заказ (Общая сумма с клиента)", 0, numberKind)
+        val workerFixedShareInput = makeInput("Сколько с этого получит грузчик", 10, numberKind) // НОВОЕ ПОЛЕ
+        fixedBox.addView(fixedCashInput)
+        fixedBox.addView(workerFixedShareInput)
+
         val cardInput = makeInput("Карта для этого заказа", 10, InputType.TYPE_CLASS_TEXT)
 
         modeSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {
                 val isHourly = pos == 0
                 hourlyBox.visibility = if (isHourly) View.VISIBLE else View.GONE
-                fixedCashInput.visibility = if (isHourly) View.GONE else View.VISIBLE
+                fixedBox.visibility = if (isHourly) View.GONE else View.VISIBLE
             }
 
             override fun onNothingSelected(parent: AdapterView<*>?) {}
@@ -1041,7 +1057,7 @@ class MainActivity : AppCompatActivity() {
         form.addView(modeSpinner)
         form.addView(countInput)
         form.addView(hourlyBox)
-        form.addView(fixedCashInput)
+        form.addView(fixedBox)
         form.addView(cardInput)
         scroll.addView(form)
 
@@ -1076,9 +1092,12 @@ class MainActivity : AppCompatActivity() {
                     docData["workerRatePerHour"] =
                         workerRateInput.text.toString().trim().replace(',', '.').toDoubleOrNull() ?: 0.0
                     docData["fixedCash"] = 0.0
+                    docData["workerFixedShare"] = 0.0
                 } else {
                     docData["fixedCash"] =
                         fixedCashInput.text.toString().trim().replace(',', '.').toDoubleOrNull() ?: 0.0
+                    docData["workerFixedShare"] =
+                        workerFixedShareInput.text.toString().trim().replace(',', '.').toDoubleOrNull() ?: 0.0
                     docData["clientRatePerHour"] = 0.0
                     docData["workerRatePerHour"] = 0.0
                 }
@@ -1118,6 +1137,7 @@ class MainActivity : AppCompatActivity() {
                             clientRatePerHour = doc.getDouble("clientRatePerHour") ?: 0.0,
                             workerRatePerHour = doc.getDouble("workerRatePerHour") ?: 0.0,
                             fixedCash = doc.getDouble("fixedCash") ?: 0.0,
+                            workerFixedShare = doc.getDouble("workerFixedShare") ?: 0.0,
                             cardNumber = doc.getString("cardNumber").orEmpty(),
                             adminEmail = doc.getString("adminEmail").orEmpty(),
                             acceptedUsers = usersList,
@@ -1221,7 +1241,8 @@ class MainActivity : AppCompatActivity() {
                 "Забрать с клиента: ${formatSum(totalClient)}\n" +
                 "Твоя доля: ${formatSum(workerShare)}"
         } else {
-            "Забрать с клиента: ${formatSum(order.fixedCash)}"
+            "Забрать с клиента: ${formatSum(order.fixedCash)}\n" +
+                "Твоя доля: ${formatSum(order.workerFixedShare)}"
         }
         val cardLine = "Карта: ${order.cardNumber.ifBlank { "не указана" }}"
 
@@ -1271,9 +1292,9 @@ class MainActivity : AppCompatActivity() {
 
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(12), dp(14), dp(14))
+            setPadding(dp(16), dp(16), dp(16), dp(16))
             background = makeCardBg("#14171D", "#252B38")
-            layoutParams = mw().apply { bottomMargin = dp(12) }
+            layoutParams = mw().apply { bottomMargin = dp(16) }
         }
 
         val statusText = when (order.status) {
@@ -1305,11 +1326,11 @@ class MainActivity : AppCompatActivity() {
         )
 
         card.addView(topLine)
-        card.addView(tv(order.title, 16f, "#FFFFFF", true).apply { setPadding(0, dp(6), 0, dp(4)) })
+        card.addView(tv(order.title, 18f, "#FFFFFF", true).apply { setPadding(0, dp(8), 0, dp(6)) })
 
         if (order.adminEmail.isNotBlank()) {
-            card.addView(tv("Админ: ${order.adminEmail}", 12f, "#94A3B8").apply {
-                setPadding(0, 0, 0, dp(4))
+            card.addView(tv("Админ: ${order.adminEmail}", 13f, "#94A3B8").apply {
+                setPadding(0, 0, 0, dp(6))
             })
         }
 
@@ -1318,21 +1339,21 @@ class MainActivity : AppCompatActivity() {
             card.addView(
                 tv(
                     "Приняли (${order.acceptedUsers.size}/${order.workersCount}): ${logList.joinToString(", ")}",
-                    12f, "#F59E0B"
-                ).apply { setPadding(0, 0, 0, dp(6)) }
+                    13f, "#F59E0B"
+                ).apply { setPadding(0, 0, 0, dp(8)) }
             )
         }
 
         if (showContactsInCard && order.acceptedUsers.isNotEmpty()) {
             val contactsBox = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(dp(10), dp(8), dp(10), dp(8))
+                setPadding(dp(12), dp(12), dp(12), dp(12))
                 background = makeCardBg("#10131A", "#2E394B")
-                layoutParams = mw().apply { bottomMargin = dp(8) }
+                layoutParams = mw().apply { bottomMargin = dp(12) }
             }
             contactsBox.addView(
-                tv("Приняли заказ (ТПА, ссылка, тел, метро):", 12f, "#93C5FD", true).apply {
-                    setPadding(0, 0, 0, dp(4))
+                tv("Приняли заказ (ТПА, ссылка, тел, метро):", 13f, "#93C5FD", true).apply {
+                    setPadding(0, 0, 0, dp(8))
                 }
             )
 
@@ -1343,17 +1364,17 @@ class MainActivity : AppCompatActivity() {
 
                 val itemBlock = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
-                    setPadding(0, dp(4), 0, dp(6))
+                    setPadding(0, dp(8), 0, dp(8))
                 }
                 val rate = String.format(Locale.getDefault(), "%.1f", info?.rating ?: 4.0)
-                itemBlock.addView(tv("• $tpaHeader  ★ $rate", 13f, "#FFFFFF", true))
+                itemBlock.addView(tv("• $tpaHeader  ★ $rate", 14f, "#FFFFFF", true))
                 itemBlock.addView(
-                    tv("   Ссылка: ${info?.telegram.orEmpty().ifBlank { "—" }}", 12f, "#CBD5E1")
+                    tv("   Ссылка: ${info?.telegram.orEmpty().ifBlank { "—" }}", 13f, "#CBD5E1")
                 )
                 itemBlock.addView(
                     tv(
                         if (phoneStr.isBlank()) "   Тел: —" else "   Тел: $phoneStr (нажми для звонка)",
-                        12f, if (phoneStr.isBlank()) "#94A3B8" else "#34D399"
+                        13f, if (phoneStr.isBlank()) "#94A3B8" else "#34D399"
                     ).apply {
                         if (phoneStr.isNotBlank()) {
                             setOnClickListener {
@@ -1363,7 +1384,7 @@ class MainActivity : AppCompatActivity() {
                     }
                 )
                 itemBlock.addView(
-                    tv("   Метро: ${info?.metro.orEmpty().ifBlank { "—" }}", 12f, "#FBBF24")
+                    tv("   Метро: ${info?.metro.orEmpty().ifBlank { "—" }}", 13f, "#FBBF24")
                 )
                 itemBlock.addView(Button(this).apply {
                     text = "Опоздал (−0.3)"
@@ -1372,7 +1393,7 @@ class MainActivity : AppCompatActivity() {
                     background = makeBtnBg("#5C1D24")
                     layoutParams = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.WRAP_CONTENT, dp(34)
-                    ).apply { topMargin = dp(4) }
+                    ).apply { topMargin = dp(8) }
                     setOnClickListener {
                         darkDialog()
                             .setMessage("Понизить рейтинг $loginItem за опоздание?")
@@ -1388,12 +1409,12 @@ class MainActivity : AppCompatActivity() {
 
         val calcBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(10), dp(8), dp(10), dp(8))
+            setPadding(dp(12), dp(12), dp(12), dp(12))
             background = makeCardBg("#0F1218", "#202633")
-            layoutParams = mw(2).apply { bottomMargin = dp(8) }
+            layoutParams = mw(8).apply { bottomMargin = dp(12) }
         }
 
-        val calcTv = tv("", 14f, "#E5E9F0").apply { setLineSpacing(dp(3).toFloat(), 1f) }
+        val calcTv = tv("", 14f, "#E5E9F0").apply { setLineSpacing(dp(4).toFloat(), 1f) }
 
         if (!canSeeFullDetails) {
             calcTv.text = if (order.orderType == "FIXED") {
@@ -1404,7 +1425,8 @@ class MainActivity : AppCompatActivity() {
             calcBox.addView(calcTv)
         } else {
             if (order.orderType == "FIXED") {
-                calcTv.text = "Касса: ${formatSum(order.fixedCash)}"
+                calcTv.text = "С клиента (касса): ${formatSum(order.fixedCash)}" +
+                              "\nЗабрать грузчикам (ЗП): ${formatSum(order.workerFixedShare)}"
             } else {
                 val startVal = order.startedAt
                 val elapsed = when {
@@ -1431,7 +1453,7 @@ class MainActivity : AppCompatActivity() {
             calcBox.addView(calcTv)
             calcBox.addView(
                 tv("Карта: ${order.cardNumber.ifBlank { "не указана" }}", 13f, "#93C5FD", true).apply {
-                    setPadding(0, dp(6), 0, 0)
+                    setPadding(0, dp(8), 0, 0)
                 }
             )
         }
@@ -1456,14 +1478,14 @@ class MainActivity : AppCompatActivity() {
                     setTextColor(Color.WHITE)
                     setTypeface(Typeface.DEFAULT_BOLD)
                     background = makeBtnBg("#2563EB")
-                    layoutParams = LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginEnd = dp(6) }
+                    layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(8) }
                     setOnClickListener { acceptOrderSlot(order) }
                 })
             } else if (!hasFreePlaces && !alreadyJoined) {
                 topActions.addView(
-                    tv("Набор закрыт (${order.acceptedUsers.size}/${order.workersCount})", 12f, "#9BA3B4", true).apply {
+                    tv("Набор закрыт (${order.acceptedUsers.size}/${order.workersCount})", 13f, "#9BA3B4", true).apply {
                         gravity = Gravity.CENTER_VERTICAL
-                        layoutParams = LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginEnd = dp(6) }
+                        layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(8) }
                     }
                 )
             }
@@ -1475,7 +1497,7 @@ class MainActivity : AppCompatActivity() {
                     setTextColor(Color.WHITE)
                     setTypeface(Typeface.DEFAULT_BOLD)
                     background = makeBtnBg(if (startedMs == null) "#D97706" else "#1D4ED8")
-                    layoutParams = LinearLayout.LayoutParams(0, dp(42), 1f)
+                    layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f)
                     setOnClickListener {
                         val ref = db.collection("orders").document(order.id)
                         if (startedMs == null) {
@@ -1520,7 +1542,7 @@ class MainActivity : AppCompatActivity() {
 
         val bottomActions = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            layoutParams = mw(6)
+            layoutParams = mw(8)
         }
 
         bottomActions.addView(Button(this).apply {
@@ -1528,7 +1550,7 @@ class MainActivity : AppCompatActivity() {
             setTextColor(Color.WHITE)
             setTypeface(Typeface.DEFAULT_BOLD)
             background = makeBtnBg("#0F766E")
-            layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginEnd = dp(6) }
+            layoutParams = LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginEnd = dp(8) }
             setOnClickListener { openDetailsDialog(order, System.currentTimeMillis()) }
         })
 
@@ -1538,7 +1560,7 @@ class MainActivity : AppCompatActivity() {
                 setTextColor(Color.WHITE)
                 setTypeface(Typeface.DEFAULT_BOLD)
                 background = makeBtnBg("#5C1D24")
-                layoutParams = LinearLayout.LayoutParams(dp(96), dp(40))
+                layoutParams = LinearLayout.LayoutParams(dp(96), dp(42))
                 setOnClickListener {
                     darkDialog()
                         .setTitle("Удалить заявку?")
@@ -1587,7 +1609,8 @@ class MainActivity : AppCompatActivity() {
         } else if (order.orderType == "FIXED") {
             "Админ: $adminText\nРежим: Ставка\n" +
                 "Мест: ${order.acceptedUsers.size}/${order.workersCount}\n" +
-                "Касса: ${formatSum(order.fixedCash)}\n\n" +
+                "С клиента (касса): ${formatSum(order.fixedCash)}\n" +
+                "На ЗП грузчику: ${formatSum(order.workerFixedShare)}\n\n" +
                 "Приняли:\n$peopleBlock\n\nКарта: $cardText"
         } else {
             val startVal = order.startedAt
@@ -1624,14 +1647,14 @@ class MainActivity : AppCompatActivity() {
     private fun EditText.applyDarkStyle() {
         setTextColor(Color.WHITE)
         setHintTextColor(Color.parseColor("#8892A6"))
-        setPadding(dp(12), dp(10), dp(12), dp(10))
-        background = makeCardBg("#222733", "#363E52")
+        setPadding(dp(14), dp(12), dp(14), dp(12))
+        background = makeCardBg("#1C2026", "#2E3540")
     }
 
     private fun makeBtnBg(hex: String): GradientDrawable {
         return GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(8).toFloat()
+            cornerRadius = dp(10).toFloat()
             setColor(Color.parseColor(hex))
         }
     }
@@ -1639,7 +1662,7 @@ class MainActivity : AppCompatActivity() {
     private fun makeCardBg(fillHex: String, borderHex: String): GradientDrawable {
         return GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(10).toFloat()
+            cornerRadius = dp(12).toFloat()
             setColor(Color.parseColor(fillHex))
             setStroke(dp(1), Color.parseColor(borderHex))
         }
@@ -1647,7 +1670,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun dp(px: Int): Int = (px * resources.displayMetrics.density).toInt()
 
-    private fun showToast(text: String) {
+    private fun showToast(text: String): String {
         Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
+        return text
     }
 }
